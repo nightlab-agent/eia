@@ -1,7 +1,7 @@
 use super::ServerState;
 use crate::engine::EvictionPolicy;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -36,9 +36,20 @@ pub fn start_sweeper<P: EvictionPolicy + Send + 'static>(
                 break;
             }
             let Some(state) = weak.upgrade() else { break };
-            let mut guard = state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            // The caller dropping this worker may hold the state lock. Keep the
+            // wait interruptible so Drop can always join the thread.
+            let mut guard = loop {
+                match state.try_lock() {
+                    Ok(guard) => break guard,
+                    Err(TryLockError::Poisoned(err)) => break err.into_inner(),
+                    Err(TryLockError::WouldBlock) => {
+                        thread::park_timeout(Duration::from_millis(1));
+                        if stopping.load(Ordering::Acquire) {
+                            return;
+                        }
+                    }
+                }
+            };
             guard.sweep_expired(Instant::now());
         }
     });
