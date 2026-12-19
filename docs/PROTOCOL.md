@@ -31,7 +31,7 @@ Costs are unsigned integer micro-USD. `COST_MS` is telemetry only unless `--ms-t
 
 `COST.STATS` returns exact integer `*_micro_usd` values alongside decimal USD strings. Ratios are computed for presentation and are `0.0` when their denominator is zero. `TOPKEYS` renders binary keys with lossy UTF-8 replacement in JSON; storage and RESP key matching remain binary-safe.
 
-The metrics listener accepts `GET /metrics` over HTTP/1.0 or HTTP/1.1 and returns Prometheus `text/plain; version=0.0.4`. Other paths return 404. Headers are limited to 8 KiB and 2 seconds; malformed or oversized headers return 400.
+The metrics listener accepts `GET /metrics` over HTTP/1.0 or HTTP/1.1 and returns Prometheus `text/plain; version=0.0.4`. HTTP/1.1 requires exactly one nonempty Host field. Other valid paths return 404. The request line, header fields and terminating blank line together must fit in 8 KiB and arrive within 2 seconds. Malformed or oversized headers return 400.
 
 **Verified with `redis-cli 8.0.6`:** `HELLO 3`, `CLIENT SETINFO LIB-NAME redis-cli`, and `COMMAND DOCS` each receive `-ERR unknown command`. The same TCP connection remains usable: subsequent `PING` and `GET` succeed; `redis-cli` printed no stderr warning and exited 0. `QUIT` is currently outside EIA's command subset. A raw RESP2 `QUIT` receives `-ERR unknown command`, and a following `PING` on that socket still receives `+PONG`. In stdin mode, `redis-cli` exits on `QUIT` without printing a reply; a one-shot `redis-cli QUIT` prints `ERR unknown command` and exits 0.
 

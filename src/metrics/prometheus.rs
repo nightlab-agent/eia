@@ -114,46 +114,84 @@ pub fn render(state: &DynState) -> String {
     output
 }
 
-async fn handle(mut stream: TcpStream, state: DynState) -> io::Result<()> {
+enum Route {
+    Metrics,
+    Other,
+}
+
+fn token(bytes: &[u8]) -> bool {
+    !bytes.is_empty()
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(b))
+}
+
+// The input includes each line's CRLF, excluding the final blank line.
+fn parse_route(headers: &[u8]) -> Option<Route> {
+    let mut lines = headers.split_inclusive(|&b| b == b'\n');
+    let mut parts = lines.next()?.strip_suffix(b"\r\n")?.split(|&b| b == b' ');
+    let method = parts.next()?;
+    let target = parts.next()?;
+    let version = parts.next()?;
+    if !token(method)
+        || !target.starts_with(b"/")
+        || !target.iter().all(u8::is_ascii_graphic)
+        || !matches!(version, b"HTTP/1.0" | b"HTTP/1.1")
+        || parts.next().is_some()
+    {
+        return None;
+    }
+
+    let mut has_host = false;
+    for line in lines {
+        let field = line.strip_suffix(b"\r\n")?;
+        let colon = field.iter().position(|&b| b == b':')?;
+        let name = &field[..colon];
+        let value = &field[colon + 1..];
+        if !token(name) || value.iter().any(|&b| b.is_ascii_control() && b != b'\t') {
+            return None;
+        }
+        if name.eq_ignore_ascii_case(b"host") {
+            let host = value.trim_ascii();
+            if has_host || host.is_empty() || !host.iter().all(u8::is_ascii_graphic) {
+                return None;
+            }
+            has_host = true;
+        }
+    }
+    if version == b"HTTP/1.1" && !has_host {
+        return None;
+    }
+    Some(if method == b"GET" && target == b"/metrics" {
+        Route::Metrics
+    } else {
+        Route::Other
+    })
+}
+
+async fn read_route(stream: &mut TcpStream) -> Option<Route> {
     let mut request = Vec::with_capacity(1024);
-    let read_headers = async {
-        loop {
-            if request.windows(4).any(|w| w == b"\r\n\r\n") {
-                return Ok::<(), io::Error>(());
-            }
-            if request.len() >= MAX_HEADERS {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "headers too large",
-                ));
-            }
-            let mut chunk = [0u8; 1024];
-            let n = stream.read(&mut chunk).await?;
-            if n == 0 {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "incomplete headers",
-                ));
-            }
-            request.extend_from_slice(&chunk[..n]);
-            if request.len() > MAX_HEADERS {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "headers too large",
-                ));
-            }
+    let mut chunk = [0u8; 1024];
+    while request.len() < MAX_HEADERS {
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
         }
-    };
-    let header_result = timeout(HEADER_TIMEOUT, read_headers).await;
-    let (status, body, content_type) = match header_result {
-        Ok(Ok(())) => {
-            let line = request.split(|b| *b == b'\n').next().unwrap_or_default();
-            if line == b"GET /metrics HTTP/1.1\r" || line == b"GET /metrics HTTP/1.0\r" {
-                ("200 OK", render(&state), "text/plain; version=0.0.4")
-            } else {
-                ("404 Not Found", "Not Found\n".to_owned(), "text/plain")
-            }
+        // A terminator can span reads. Ignore any bytes following it in the same read.
+        let start = request.len().saturating_sub(3);
+        request.extend_from_slice(&chunk[..n.min(MAX_HEADERS - request.len())]);
+        if let Some(pos) = request[start..].windows(4).position(|w| w == b"\r\n\r\n") {
+            return parse_route(&request[..start + pos + 2]);
         }
+    }
+    None
+}
+
+async fn handle(mut stream: TcpStream, state: DynState) -> io::Result<()> {
+    let (status, body, content_type) = match timeout(HEADER_TIMEOUT, read_route(&mut stream)).await
+    {
+        Ok(Some(Route::Metrics)) => ("200 OK", render(&state), "text/plain; version=0.0.4"),
+        Ok(Some(Route::Other)) => ("404 Not Found", "Not Found\n".to_owned(), "text/plain"),
         _ => ("400 Bad Request", "Bad Request\n".to_owned(), "text/plain"),
     };
     let response = format!(
