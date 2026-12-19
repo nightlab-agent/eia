@@ -109,6 +109,9 @@ impl ShadowLru {
         if size > self.config.max_bytes {
             return Err(AdmissionError::Oversized);
         }
+        if expires_at.is_some_and(|deadline| deadline <= now) {
+            return Err(AdmissionError::AlreadyExpired);
+        }
         self.sweep_expired(now);
         self.remove(&key);
         let mut evicted = Vec::new();

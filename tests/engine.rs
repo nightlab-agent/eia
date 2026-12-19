@@ -89,16 +89,18 @@ fn zero_entry_capacity_rejects_without_mutation() {
 fn expiration_and_flush_keep_indexes_and_counters_consistent() {
     let now = Instant::now();
     let mut c = cache(2, 1000);
-    c.put(
+    c.put_at(
         b("a"),
         b("1"),
         PutOptions {
             expires_at: Some(now + Duration::from_millis(1)),
             ..Default::default()
         },
+        now,
     )
     .unwrap();
-    put(&mut c, "b", "2");
+    c.put_at(b("b"), b("2"), PutOptions::default(), now)
+        .unwrap();
     assert!(!c.exists(b"a", now + Duration::from_millis(2)));
     assert_eq!(c.expirations(), 1);
     assert_eq!(c.bytes_used(), 66);
@@ -114,16 +116,18 @@ fn expiration_and_flush_keep_indexes_and_counters_consistent() {
 fn sweep_expired_removes_only_expired_entries() {
     let now = Instant::now();
     let mut c = cache(3, 1000);
-    c.put(
+    c.put_at(
         b("a"),
         b("1"),
         PutOptions {
             expires_at: Some(now + Duration::from_secs(1)),
             ..Default::default()
         },
+        now,
     )
     .unwrap();
-    put(&mut c, "b", "2");
+    c.put_at(b("b"), b("2"), PutOptions::default(), now)
+        .unwrap();
     assert_eq!(c.sweep_expired(now + Duration::from_secs(2)), 1);
     assert_eq!(
         (c.entry_count(), c.bytes_used(), c.expirations()),

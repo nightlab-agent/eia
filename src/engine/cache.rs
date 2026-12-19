@@ -162,6 +162,9 @@ impl<P: EvictionPolicy> Cache<P> {
         now: Instant,
     ) -> Result<Vec<Entry>, AdmissionError> {
         let size = admit(self.config, &key, &value)?;
+        if options.expires_at.is_some_and(|deadline| deadline <= now) {
+            return Err(AdmissionError::AlreadyExpired);
+        }
         let seq = self.sequence()?;
         self.sweep_expired(now);
         self.remove_internal(&key, RemovalReason::Replace);

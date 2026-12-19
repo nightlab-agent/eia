@@ -13,6 +13,8 @@ pub enum AdmissionError {
     NoEntryCapacity,
     #[error("entry exceeds max_bytes")]
     Oversized,
+    #[error("entry expiration must be in the future")]
+    AlreadyExpired,
     #[error("sequence id exhausted")]
     SequenceExhausted,
 }
