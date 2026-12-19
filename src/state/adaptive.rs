@@ -1,3 +1,4 @@
+use super::PendingReads;
 use crate::engine::{CacheConfig, Entry, EvictionPolicy, PolicyKind, entry_size};
 use bytes::Bytes;
 use std::collections::HashMap;
@@ -153,19 +154,10 @@ impl Candidate {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Pending {
-    hits: [bool; 3],
-    expires_at: Instant,
-    seq: u128,
-}
-
 /// Shadow candidates record known recomputation costs only. They never own value bytes.
 pub struct AdaptiveController {
     candidates: [Candidate; 3],
-    pending: HashMap<Bytes, Pending>,
-    pending_limit: usize,
-    pending_seq: u128,
+    pending: PendingReads<[bool; 3]>,
     window_costs: [u128; 3],
     production_window_cost: u128,
     last_production_window_cost: u128,
@@ -185,9 +177,7 @@ impl AdaptiveController {
     pub fn new(config: CacheConfig, window: u64, cooldown: u64, min_gain_bps: u16) -> Self {
         Self {
             candidates: PolicyKind::ALL.map(|kind| Candidate::new(config, kind)),
-            pending: HashMap::new(),
-            pending_limit: config.max_entries.max(1),
-            pending_seq: 0,
+            pending: PendingReads::new(config.max_entries),
             window_costs: [0; 3],
             production_window_cost: 0,
             last_production_window_cost: 0,
@@ -210,6 +200,16 @@ impl AdaptiveController {
         now: Instant,
         expires_at: Instant,
     ) {
+        self.record_observation(key, production_cost, now, expires_at, false);
+    }
+    pub(super) fn record_observation(
+        &mut self,
+        key: Bytes,
+        production_cost: Option<u64>,
+        now: Instant,
+        expires_at: Instant,
+        leased: bool,
+    ) {
         let hits = std::array::from_fn(|index| self.candidates[index].access(&key, now));
         self.window_ops = self.window_ops.saturating_add(1);
         self.total_ops = self.total_ops.saturating_add(1);
@@ -221,25 +221,7 @@ impl AdaptiveController {
                 }
             }
         } else {
-            self.pending_seq = self.pending_seq.saturating_add(1);
-            if !self.pending.contains_key(&key)
-                && self.pending.len() >= self.pending_limit
-                && let Some(oldest) = self
-                    .pending
-                    .iter()
-                    .min_by_key(|(_, p)| p.seq)
-                    .map(|(k, _)| k.clone())
-            {
-                self.pending.remove(&oldest);
-            }
-            self.pending.insert(
-                key,
-                Pending {
-                    hits,
-                    expires_at,
-                    seq: self.pending_seq,
-                },
-            );
+            self.pending.insert(key, hits, now, expires_at, leased);
         }
     }
 
@@ -379,7 +361,7 @@ impl AdaptiveController {
         for c in &mut self.candidates {
             c.sweep(now);
         }
-        self.pending.retain(|_, p| now < p.expires_at);
+        self.pending.sweep(now);
     }
     pub fn clear(&mut self) {
         for c in &mut self.candidates {

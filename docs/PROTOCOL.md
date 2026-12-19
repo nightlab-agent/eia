@@ -22,7 +22,7 @@ Only the commands below are implemented. `COST.*` and `CACHE.LEASE.*` are **EIA 
 | `CACHE.LEASE.COMMIT key token val [EX sec \| PX ms] [CLASS name] [COST_MICROUSD n \| COST_MS n]` | `+OK` or `-ERR` | Exact unexpired token required. Observed fill latency is recorded on success. |
 | `CACHE.LEASE.RELEASE key token` | `+OK` or `-ERR` | Exact token required. |
 | `CACHE.LEASE.STATUS key` | RESP2 array | `["NONE"]` or `["ACTIVE", remaining_ms, coalesced_waits]`; never includes token. |
-| `COST.STATS` | bulk JSON | Live counters, costs, ratios, savings, and memory. Adaptive mode adds an `adaptive` object with active policy, switch count/reason, current and last window micro-USD costs, metadata bytes, and pending count. |
+| `COST.STATS` | bulk JSON | Live counters, costs, ratios, savings, and memory. Adaptive mode also reports policy, switch history, window costs, metadata bytes and `pending_misses`. The count includes ordinary GET observations plus one per active grant and can exceed `max_entries`. |
 | `COST.STATS RESET` | `+OK` | Resets counters only; preserves entries, classes, active leases, and pending attribution. |
 | `COST.STATS CLASSES` | bulk JSON array | Class definitions with current entry and byte usage. |
 | `COST.STATS TOPKEYS [limit]` | bulk JSON array | Default 10; sorted by entry cost descending, then key ascending. |
