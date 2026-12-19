@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use eia::economics::CostInput;
+use eia::economics::{CostInput, CostStats};
 use eia::engine::{Cache, CacheConfig, EvictionPolicy, GdsfPolicy, LruPolicy, PutOptions};
 use eia::lease::{LeaseCoordinator, LeaseGrant};
 use eia::state::{AcquireResult, ServerState, StateConfig};
@@ -53,6 +53,44 @@ pub struct Operation {
     pub value: Bytes,
     pub cost: u64,
 }
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ShadowResult {
+    pub hits: u64,
+    pub misses: u64,
+    pub cost: u128,
+    pub savings: i128,
+}
+
+impl From<&CostStats> for ShadowResult {
+    fn from(stats: &CostStats) -> Self {
+        Self {
+            hits: stats.shadow_lru_hits,
+            misses: stats.shadow_lru_misses,
+            cost: stats.shadow_lru_cost_micro_usd,
+            savings: stats.eviction_savings_micro_usd,
+        }
+    }
+}
+
+impl ShadowResult {
+    fn since(self, previous: Self) -> Self {
+        Self {
+            hits: self.hits - previous.hits,
+            misses: self.misses - previous.misses,
+            cost: self.cost - previous.cost,
+            savings: self.savings - previous.savings,
+        }
+    }
+}
+
+fn shadow_csv(shadow: Option<ShadowResult>) -> String {
+    match shadow {
+        Some(s) => format!("{},{},{},{}", s.hits, s.misses, s.cost, s.savings),
+        None => ",,,".to_owned(),
+    }
+}
+
 #[derive(Debug)]
 #[allow(dead_code)] // Shared by both benchmark targets; Criterion consumes rows opaquely.
 pub struct ResultRow {
@@ -65,6 +103,7 @@ pub struct ResultRow {
     pub shadow_metadata_bytes: usize,
     pub stampede_avoided: u128,
     pub elapsed_ns: u128,
+    pub shadow: Option<ShadowResult>,
 }
 impl ResultRow {
     #[allow(dead_code)] // The Criterion target does not print CSV.
@@ -85,7 +124,7 @@ impl ResultRow {
             self.elapsed_ns as f64 / self.ops as f64 / 1000.0
         };
         format!(
-            "{workload},{},{},{},{},{hit_ratio:.4},{},{},{},{},{},{},{throughput:.1},{latency_us:.3}",
+            "{workload},{},{},{},{},{hit_ratio:.4},{},{},{},{},{},{},{throughput:.1},{latency_us:.3},{}",
             variant.name(),
             self.ops,
             self.hits,
@@ -95,7 +134,8 @@ impl ResultRow {
             self.memory_bytes,
             self.shadow_metadata_bytes,
             self.stampede_avoided,
-            self.elapsed_ns
+            self.elapsed_ns,
+            shadow_csv(self.shadow)
         )
     }
 }
@@ -200,6 +240,7 @@ pub fn run_trace(operations: &[Operation], variant: Variant) -> ResultRow {
             memory_bytes: state.cache().bytes_used(),
             shadow_metadata_bytes: stats.shadow_metadata_bytes,
             stampede_avoided: stats.stampede_avoided_micro_usd,
+            shadow: Some(ShadowResult::from(&stats)),
             elapsed_ns: start.elapsed().as_nanos(),
         }
     } else {
@@ -235,6 +276,7 @@ pub fn run_trace(operations: &[Operation], variant: Variant) -> ResultRow {
             memory_bytes: cache.bytes_used(),
             shadow_metadata_bytes: 0,
             stampede_avoided: 0,
+            shadow: None,
             elapsed_ns: start.elapsed().as_nanos(),
         }
     }
@@ -324,6 +366,7 @@ fn run_stampede_baseline(rounds: usize, waiters: usize, variant: Variant) -> Res
         memory_bytes: guard.cache.bytes_used(),
         shadow_metadata_bytes: 0,
         stampede_avoided: guard.avoided,
+        shadow: None,
         elapsed_ns: start.elapsed().as_nanos(),
     }
 }
@@ -391,6 +434,7 @@ fn run_stampede_shadow(rounds: usize, waiters: usize, variant: Variant) -> Resul
         memory_bytes: guard.cache().bytes_used(),
         shadow_metadata_bytes: stats.shadow_metadata_bytes,
         stampede_avoided: stats.stampede_avoided_micro_usd,
+        shadow: Some(ShadowResult::from(&stats)),
         elapsed_ns: start.elapsed().as_nanos(),
     }
 }
@@ -537,6 +581,7 @@ pub struct RealRow {
     pub switches: u64,
     pub active_policy: String,
     pub elapsed_ns: u128,
+    pub shadow: Option<ShadowResult>,
     pub checkpoints: Vec<RealCheckpoint>,
 }
 #[derive(Debug, Clone)]
@@ -551,6 +596,7 @@ pub struct RealCheckpoint {
     switches: u64,
     active_policy: String,
     elapsed_ns: u128,
+    shadow: Option<ShadowResult>,
 }
 impl RealRow {
     #[allow(dead_code)] // Only the deterministic runner prints CSV.
@@ -562,7 +608,7 @@ impl RealRow {
             self.hits as f64 * 100.0 / ops as f64
         };
         format!(
-            "{workload},{},{ops},{},{},{ratio:.2},{},{},{},{},{},{},{},{}",
+            "{workload},{},{ops},{},{},{ratio:.2},{},{},{},{},{},{},{},{},{}",
             variant.name(),
             self.hits,
             self.misses,
@@ -573,7 +619,8 @@ impl RealRow {
             self.adaptive_metadata_bytes,
             self.switches,
             self.active_policy,
-            self.elapsed_ns
+            self.elapsed_ns,
+            shadow_csv(self.shadow)
         )
     }
     #[allow(dead_code)]
@@ -589,6 +636,7 @@ impl RealRow {
             switches: 0,
             active_policy: String::new(),
             elapsed_ns: 0,
+            shadow: None,
         };
         self.checkpoints
             .iter()
@@ -605,6 +653,9 @@ impl RealRow {
                     switches: point.switches - previous.switches,
                     active_policy: point.active_policy.clone(),
                     elapsed_ns: point.elapsed_ns - previous.elapsed_ns,
+                    shadow: point
+                        .shadow
+                        .map(|s| s.since(previous.shadow.unwrap_or_default())),
                     checkpoints: Vec::new(),
                 };
                 previous = point.clone();
@@ -657,6 +708,7 @@ pub fn run_realistic(operations: &[Operation], variant: RealVariant) -> RealRow 
                     adaptive_metadata_bytes: adaptive.metadata_bytes(),
                     switches: adaptive.switches(),
                     active_policy: state.policy_name("ADAPTIVE").to_owned(),
+                    shadow: Some(ShadowResult::from(&stats)),
                     elapsed_ns: start.elapsed().as_nanos(),
                 });
             }
@@ -673,6 +725,7 @@ pub fn run_realistic(operations: &[Operation], variant: RealVariant) -> RealRow 
             adaptive_metadata_bytes: adaptive.metadata_bytes(),
             switches: adaptive.switches(),
             active_policy: state.policy_name("ADAPTIVE").to_owned(),
+            shadow: Some(ShadowResult::from(&stats)),
             elapsed_ns: start.elapsed().as_nanos(),
             checkpoints,
         }
@@ -712,6 +765,7 @@ pub fn run_realistic(operations: &[Operation], variant: RealVariant) -> RealRow 
                     adaptive_metadata_bytes: 0,
                     switches: 0,
                     active_policy: variant.name().to_owned(),
+                    shadow: None,
                     elapsed_ns: start.elapsed().as_nanos(),
                 });
             }
@@ -726,6 +780,7 @@ pub fn run_realistic(operations: &[Operation], variant: RealVariant) -> RealRow 
             adaptive_metadata_bytes: 0,
             switches: 0,
             active_policy: variant.name().to_owned(),
+            shadow: None,
             elapsed_ns: start.elapsed().as_nanos(),
             checkpoints,
         }

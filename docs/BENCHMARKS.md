@@ -81,6 +81,10 @@ The remaining tables preserve the earlier implementation's measurements, includi
 
 These are executed measurements from 2026-12-17 (UTC) on Linux 7.2.15+kali-amd64, x86_64, 12th Gen Intel Core i3-1215U (8 logical CPUs), 7.5 GiB RAM, `rustc 1.100.1`. Timings vary with system load.
 
+## Reading the shadow columns
+
+The workload CSV appends `shadow_lru_hits`, `shadow_lru_misses`, `shadow_lru_cost_micro_usd` and `eviction_savings_micro_usd`. Direct-cache variants leave these fields empty. A negative saving means production cost more than the simulated LRU. Each phase reports changes since its previous checkpoint. Compare the shadow columns with the standalone LRU row on the same trace to check the simulation.
+
 ## Reproduce
 
 From the repository root:

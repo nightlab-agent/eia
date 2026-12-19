@@ -4,6 +4,9 @@ use support::{
     run_trace, trace,
 };
 
+const SHADOW_COLUMNS: &str =
+    "shadow_lru_hits,shadow_lru_misses,shadow_lru_cost_micro_usd,eviction_savings_micro_usd";
+
 fn main() {
     let args: Vec<String> = std::env::args()
         .skip(1)
@@ -20,7 +23,7 @@ fn main() {
     };
     if mode == "realistic" {
         println!(
-            "workload,variant,ops,hits,misses,hit_rate_pct,estimated_cost_micro_usd,evictions,memory_bytes,shadow_metadata_bytes,adaptive_metadata_bytes,switches,active_policy,elapsed_ns"
+            "workload,variant,ops,hits,misses,hit_rate_pct,estimated_cost_micro_usd,evictions,memory_bytes,shadow_metadata_bytes,adaptive_metadata_bytes,switches,active_policy,elapsed_ns,{SHADOW_COLUMNS}"
         );
         for workload in REAL_WORKLOADS {
             let operations = realistic_trace(workload);
@@ -35,7 +38,7 @@ fn main() {
         return;
     }
     println!(
-        "workload,variant,ops,hits,misses,hit_ratio,estimated_cost_micro_usd,evictions,memory_bytes,shadow_metadata_bytes,stampede_avoided_micro_usd,elapsed_ns,throughput_ops_s,latency_us_per_op"
+        "workload,variant,ops,hits,misses,hit_ratio,estimated_cost_micro_usd,evictions,memory_bytes,shadow_metadata_bytes,stampede_avoided_micro_usd,elapsed_ns,throughput_ops_s,latency_us_per_op,{SHADOW_COLUMNS}"
     );
     if mode == "large" {
         for workload in ["expensive_llm", "shifting_hot_set"] {
