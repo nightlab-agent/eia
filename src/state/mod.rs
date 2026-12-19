@@ -202,10 +202,18 @@ impl<P: EvictionPolicy> ServerState<P> {
         }
         if let Some(cost) = production_cost {
             self.stats.production_hits = self.stats.production_hits.saturating_add(1);
+            let entry = self.cache.peek(&key).expect("live production hit");
+            if let Some(adaptive) = &mut self.adaptive {
+                adaptive.fill_missing(entry, now);
+            }
             if shadow_hit {
                 self.stats.shadow_lru_hits = self.stats.shadow_lru_hits.saturating_add(1);
             } else {
                 self.stats.shadow_lru_misses = self.stats.shadow_lru_misses.saturating_add(1);
+                // The entry was admitted under the same limits in production.
+                self.shadow
+                    .insert(entry.key.clone(), &entry.value, entry.expires_at, now)
+                    .expect("live production entry fits shadow limits");
                 self.stats.shadow_lru_cost_micro_usd = self
                     .stats
                     .shadow_lru_cost_micro_usd
@@ -225,10 +233,9 @@ impl<P: EvictionPolicy> ServerState<P> {
             self.evaluate_adaptive();
         }
     }
-    fn charge_fill(&mut self, key: &[u8], cost: u64, now: Instant) {
-        if let Some(adaptive) = &mut self.adaptive {
-            adaptive.charge_fill(key, cost, now);
-        }
+    /// Return whether Shadow already served the read that triggered this fill.
+    fn charge_fill(&mut self, key: &[u8], cost: u64, now: Instant) -> bool {
+        let mut shadow_hit = false;
         if let Some(pending) = self
             .pending
             .remove(key)
@@ -243,9 +250,12 @@ impl<P: EvictionPolicy> ServerState<P> {
                     .stats
                     .shadow_lru_cost_micro_usd
                     .saturating_add(cost as u128);
+            } else {
+                shadow_hit = true;
             }
             self.stats.refresh_savings();
         }
+        shadow_hit
     }
     pub fn get(&mut self, key: &[u8], now: Instant) -> Option<Bytes> {
         let value = self.cache.get(key, now);
@@ -292,10 +302,11 @@ impl<P: EvictionPolicy> ServerState<P> {
             },
             now,
         )?;
-        self.shadow.insert(key.clone(), &value, expires_at, now)?;
-        self.charge_fill(&key, resolution.cost.micro_usd, now);
+        if !self.charge_fill(&key, resolution.cost.micro_usd, now) {
+            self.shadow.insert(key.clone(), &value, expires_at, now)?;
+        }
         if let Some(adaptive) = &mut self.adaptive {
-            adaptive.insert(key, &value, resolution.cost.micro_usd, expires_at, now);
+            adaptive.apply_write(key, &value, resolution.cost.micro_usd, expires_at, now);
         }
         self.evaluate_adaptive();
         Ok(evicted)
@@ -426,11 +437,9 @@ impl<P: EvictionPolicy> ServerState<P> {
             .checked_add(Duration::from_secs(seconds as u64))
             .ok_or(StateError::InvalidTtl)?;
         let found = self.cache.set_expiration(key, now, deadline);
-        if found {
-            self.shadow.set_expiration(key, deadline, now);
-            if let Some(adaptive) = &mut self.adaptive {
-                adaptive.set_expiration(key, deadline);
-            }
+        self.shadow.set_expiration(key, deadline, now);
+        if let Some(adaptive) = &mut self.adaptive {
+            adaptive.set_expiration_at(key, deadline, now);
         }
         Ok(found)
     }

@@ -21,7 +21,7 @@ struct Candidate {
     bytes: usize,
     seq: u128,
     policy: Box<dyn EvictionPolicy + Send>,
-    has_expiry: bool,
+    expiring: usize,
 }
 
 impl Candidate {
@@ -32,7 +32,7 @@ impl Candidate {
             bytes: 0,
             seq: 0,
             policy: kind.new_policy(),
-            has_expiry: false,
+            expiring: 0,
         }
     }
     fn synthetic(entry: &MetaEntry) -> Entry {
@@ -55,9 +55,13 @@ impl Candidate {
         if let Some(entry) = self.entries.remove(key) {
             self.policy.remove(key);
             self.bytes -= entry.size;
+            self.expiring -= usize::from(entry.expires_at.is_some());
         }
     }
     fn sweep(&mut self, now: Instant) {
+        if self.expiring == 0 {
+            return;
+        }
         let expired: Vec<_> = self
             .entries
             .iter()
@@ -68,7 +72,7 @@ impl Candidate {
             self.remove(&key);
         }
     }
-    fn access(&mut self, key: &[u8], now: Instant) -> bool {
+    fn expire_key(&mut self, key: &[u8], now: Instant) {
         if self
             .entries
             .get(key)
@@ -76,6 +80,9 @@ impl Candidate {
         {
             self.remove(key);
         }
+    }
+    fn access(&mut self, key: &[u8], now: Instant) -> bool {
+        self.expire_key(key, now);
         if let Some(entry) = self.entries.get_mut(key) {
             self.seq = self.seq.saturating_add(1);
             entry.seq = self.seq;
@@ -89,18 +96,18 @@ impl Candidate {
     fn insert(
         &mut self,
         key: Bytes,
-        value: &[u8],
+        size: usize,
         cost: u64,
         expires_at: Option<Instant>,
         now: Instant,
     ) {
-        let size = entry_size(&key, value);
-        if self.config.max_entries == 0 || size > self.config.max_bytes {
+        if self.config.max_entries == 0
+            || size > self.config.max_bytes
+            || expires_at.is_some_and(|at| at <= now)
+        {
             return;
         }
-        if self.has_expiry {
-            self.sweep(now);
-        }
+        self.sweep(now);
         self.remove(&key);
         while self.entries.len() >= self.config.max_entries
             || self.bytes > self.config.max_bytes - size
@@ -120,22 +127,23 @@ impl Candidate {
             freq: 1,
             seq: self.seq,
         };
-        self.has_expiry |= expires_at.is_some();
+        self.expiring += usize::from(expires_at.is_some());
         self.policy.upsert(&Self::synthetic(&entry));
         self.bytes += size;
         self.entries.insert(key, entry);
     }
     fn set_expiration(&mut self, key: &[u8], deadline: Instant) {
-        if let Some(entry) = self.entries.get_mut(key) {
-            entry.expires_at = Some(deadline);
-            self.has_expiry = true;
+        if let Some(entry) = self.entries.get_mut(key)
+            && entry.expires_at.replace(deadline).is_none()
+        {
+            self.expiring += 1;
         }
     }
     fn clear(&mut self) {
         self.entries.clear();
         self.bytes = 0;
         self.policy.clear();
-        self.has_expiry = false;
+        self.expiring = 0;
     }
     fn metadata_bytes(&self) -> usize {
         self.entries
@@ -234,7 +242,24 @@ impl AdaptiveController {
             );
         }
     }
-    pub fn charge_fill(&mut self, key: &[u8], cost: u64, now: Instant) {
+
+    /// After observing a production hit, load only the candidates that missed.
+    /// The caller already refreshed resident entries in record_read.
+    pub(super) fn fill_missing(&mut self, entry: &Entry, now: Instant) {
+        for candidate in &mut self.candidates {
+            if !candidate.entries.contains_key(&entry.key) {
+                candidate.insert(
+                    entry.key.clone(),
+                    entry.accounted_size_bytes,
+                    entry.cost.micro_usd,
+                    entry.expires_at,
+                    now,
+                );
+            }
+        }
+    }
+
+    fn resolve_fill(&mut self, key: &[u8], cost: u64, now: Instant) -> [bool; 3] {
         if let Some(pending) = self.pending.remove(key).filter(|p| now < p.expires_at) {
             self.production_window_cost = self.production_window_cost.saturating_add(cost as u128);
             for (index, hit) in pending.hits.into_iter().enumerate() {
@@ -242,6 +267,29 @@ impl AdaptiveController {
                     self.window_costs[index] =
                         self.window_costs[index].saturating_add(cost as u128);
                 }
+            }
+            pending.hits
+        } else {
+            // A direct overwrite with no live observation updates every copy.
+            [false; 3]
+        }
+    }
+    pub fn charge_fill(&mut self, key: &[u8], cost: u64, now: Instant) {
+        self.resolve_fill(key, cost, now);
+    }
+    pub fn apply_write(
+        &mut self,
+        key: Bytes,
+        value: &[u8],
+        cost: u64,
+        expires_at: Option<Instant>,
+        now: Instant,
+    ) {
+        let hits = self.resolve_fill(&key, cost, now);
+        let size = entry_size(&key, value);
+        for (candidate, hit) in self.candidates.iter_mut().zip(hits) {
+            if !hit {
+                candidate.insert(key.clone(), size, cost, expires_at, now);
             }
         }
     }
@@ -253,8 +301,9 @@ impl AdaptiveController {
         expires_at: Option<Instant>,
         now: Instant,
     ) {
+        let size = entry_size(&key, value);
         for candidate in &mut self.candidates {
-            candidate.insert(key.clone(), value, cost, expires_at, now);
+            candidate.insert(key.clone(), size, cost, expires_at, now);
         }
     }
     pub fn evaluate(&mut self, current: PolicyKind) -> Option<PolicyKind> {
@@ -316,7 +365,11 @@ impl AdaptiveController {
         self.pending.remove(key);
     }
     pub fn set_expiration(&mut self, key: &[u8], deadline: Instant) {
+        self.set_expiration_at(key, deadline, Instant::now());
+    }
+    pub(super) fn set_expiration_at(&mut self, key: &[u8], deadline: Instant, now: Instant) {
         for c in &mut self.candidates {
+            c.expire_key(key, now);
             c.set_expiration(key, deadline);
         }
     }

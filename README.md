@@ -35,19 +35,19 @@ These are deterministic in-process traces with 1,000 entries and a 4 MiB logical
 
 | Workload | Policy | Hits / misses | Hit rate | Est. recomputation cost | Evictions | Shadow / adaptive metadata | Median elapsed |
 |---|---|---:|---:|---:|---:|---:|---:|
-| LLM mixed-cost, 100k | LRU | 73,683 / 26,317 | 73.68% | $192.145150 (`192,145,150` µUSD) | 25,317 | 0 / 0 B | 60.66 ms |
-| LLM mixed-cost, 100k | GDSF-f1 | 72,203 / 27,797 | 72.20% | $78.183300 (`78,183,300` µUSD) | 26,797 | 0 / 0 B | 64.10 ms |
-| LLM mixed-cost, 100k | Adaptive | 72,246 / 27,754 | 72.25% | $79.929400 (`79,929,400` µUSD) | 26,754 | 71,580 / 287,051 B | 247.28 ms |
-| Shifting uniform-cost, 100k | LRU | 78,777 / 21,223 | 78.78% | $2.122300 (`2,122,300` µUSD) | 20,223 | 0 / 0 B | 55.22 ms |
-| Shifting uniform-cost, 100k | GDSF-f1 | 70,782 / 29,218 | 70.78% | $2.921800 (`2,921,800` µUSD) | 28,218 | 0 / 0 B | 63.62 ms |
-| Shifting uniform-cost, 100k | Adaptive | 78,722 / 21,278 | 78.72% | $2.127800 (`2,127,800` µUSD) | 20,278 | 73,901 / 293,679 B | 367.21 ms |
-| Shift → LLM → shift, 150k | LRU | 115,350 / 34,650 | 76.90% | $103.810250 (`103,810,250` µUSD) | 33,650 | 0 / 0 B | 140.21 ms |
-| Shift → LLM → shift, 150k | GDSF-f1 | 85,078 / 64,922 | 56.72% | $51.715450 (`51,715,450` µUSD) | 63,922 | 0 / 0 B | 122.37 ms |
-| Shift → LLM → shift, 150k | Adaptive | 114,552 / 35,448 | 76.37% | $50.162650 (`50,162,650` µUSD) | 34,448 | 73,882 / 291,827 B | 323.90 ms |
+| LLM mixed-cost, 100k | LRU | 73,683 / 26,317 | 73.68% | $192.145150 (`192,145,150` µUSD) | 25,317 | 0 / 0 B | 58.41 ms |
+| LLM mixed-cost, 100k | GDSF-f1 | 72,203 / 27,797 | 72.20% | $78.183300 (`78,183,300` µUSD) | 26,797 | 0 / 0 B | 58.73 ms |
+| LLM mixed-cost, 100k | Adaptive | 72,246 / 27,754 | 72.25% | $79.929400 (`79,929,400` µUSD) | 26,754 | 71,411 / 286,704 B | 207.44 ms |
+| Shifting uniform-cost, 100k | LRU | 78,777 / 21,223 | 78.78% | $2.122300 (`2,122,300` µUSD) | 20,223 | 0 / 0 B | 51.48 ms |
+| Shifting uniform-cost, 100k | GDSF-f1 | 70,782 / 29,218 | 70.78% | $2.921800 (`2,921,800` µUSD) | 28,218 | 0 / 0 B | 64.89 ms |
+| Shifting uniform-cost, 100k | Adaptive | 78,337 / 21,663 | 78.34% | $2.166300 (`2,166,300` µUSD) | 20,663 | 73,901 / 292,820 B | 206.53 ms |
+| Shift → LLM → shift, 150k | LRU | 115,350 / 34,650 | 76.90% | $103.810250 (`103,810,250` µUSD) | 33,650 | 0 / 0 B | 80.01 ms |
+| Shift → LLM → shift, 150k | GDSF-f1 | 85,078 / 64,922 | 56.72% | $51.715450 (`51,715,450` µUSD) | 63,922 | 0 / 0 B | 111.75 ms |
+| Shift → LLM → shift, 150k | Adaptive | 114,085 / 35,915 | 76.06% | $50.209350 (`50,209,350` µUSD) | 34,915 | 73,882 / 291,280 B | 306.79 ms |
 
-**Headline economics:** On the 100k LLM trace, GDSF-f1 cut estimated recomputation cost by **59.31%** versus LRU despite a **1.48 percentage-point lower** hit rate. Across the 150k shift → LLM → shift trace, Adaptive cost **51.68% less than static LRU** and **3.00% less than static GDSF-f1**. Its 76.37% hit rate was 0.53 points below LRU and 19.65 points above GDSF-f1. In the final shift, Adaptive recovered to 76.50% hits while static GDSF-f1 fell to 26.90%.
+On the 100k LLM trace, GDSF-f1 cut estimated recomputation cost by **59.31%** versus LRU despite a 1.48 percentage-point lower hit rate. Across the 150k shift → LLM → shift trace, Adaptive cost **51.63% less than static LRU** and **2.91% less than static GDSF-f1**. It ended the middle phase on GDSF-f1 and the final phase on LRU.
 
-Adaptive switched to GDSF-f1 in the expensive middle phase and back to LRU in the final shift. It still trailed LRU on that final phase by 10.5% estimated cost, and trailed static GDSF-f1 on the standalone LLM case by 2.2%. Its full-state path used more CPU time and metadata than the direct-cache baselines. **The two metadata figures are separate and additive:** the first is the original Shadow LRU estimate; the second covers three adaptive candidate indexes plus bounded pending records and excludes the first. Together they are about **8.55–8.76% of 4 MiB** in these snapshots, outside the production cache limit. Both are logical estimates, not allocator RSS.
+Adaptive cost **2.07% more** than LRU on the uniform shifting workload and **14.92% more** in the last 50k reads of the phase-change trace. Adaptive also used more CPU time and metadata than the direct-cache baselines. The Shadow and adaptive columns report separate logical estimates outside the production limit. Add them to estimate the total simulation overhead in bytes.
 
 ## Why hit rate can mislead
 
@@ -55,18 +55,18 @@ These are **synthetic, deterministic 20,000-operation traces** with a 16-entry c
 
 | Workload | Policy | Hit rate | Est. recomputation cost | Evictions | Shadow metadata | Elapsed |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| Expensive LLM | LRU | 24.85% | $95.606600 (`95,606,600` µUSD) | 15,015 | 0 B | 9.94 ms |
-| Expensive LLM | GDSF (`initial_freq=0`) | 25.05% | $26.523650 (`26,523,650` µUSD) | 14,973 | 0 B | 5.61 ms |
-| Expensive LLM | **GDSF (`initial_freq=1`)** | **25.09%** | **$1.148750 (`1,148,750` µUSD)** | 14,967 | 0 B | 8.24 ms |
-| Expensive LLM | GDSF (`f1`) + Shadow/accounting | 25.09% | $1.148750 (`1,148,750` µUSD) | 14,967 | 1,120 B | 10.95 ms |
-| Shifting hot-set | **LRU** | **83.80%** | **$0.323900 (`323,900` µUSD)** | 3,223 | 0 B | 3.47 ms |
-| Shifting hot-set | GDSF (`initial_freq=1`) | 81.74% | $0.365200 (`365,200` µUSD) | 3,636 | 0 B | 3.60 ms |
-| Shifting hot-set | GDSF (`initial_freq=0`) | 80.13% | $0.397400 (`397,400` µUSD) | 3,958 | 0 B | 3.43 ms |
-| Shifting hot-set | GDSF (`f1`) + Shadow/accounting | 81.74% | $0.365200 (`365,200` µUSD) | 3,636 | 1,120 B | 7.20 ms |
+| Expensive LLM | LRU | 24.85% | $95.606600 (`95,606,600` µUSD) | 15,015 | 0 B | 5.16 ms |
+| Expensive LLM | GDSF (`initial_freq=0`) | 25.05% | $26.523650 (`26,523,650` µUSD) | 14,973 | 0 B | 4.96 ms |
+| Expensive LLM | **GDSF (`initial_freq=1`)** | **25.09%** | **$1.148750 (`1,148,750` µUSD)** | 14,967 | 0 B | 5.05 ms |
+| Expensive LLM | GDSF (`f1`) + Shadow/accounting | 25.09% | $1.148750 (`1,148,750` µUSD) | 14,967 | 1,119 B | 11.88 ms |
+| Shifting hot-set | **LRU** | **83.80%** | **$0.323900 (`323,900` µUSD)** | 3,223 | 0 B | 3.50 ms |
+| Shifting hot-set | GDSF (`initial_freq=1`) | 81.74% | $0.365200 (`365,200` µUSD) | 3,636 | 0 B | 3.38 ms |
+| Shifting hot-set | GDSF (`initial_freq=0`) | 80.13% | $0.397400 (`397,400` µUSD) | 3,958 | 0 B | 3.28 ms |
+| Shifting hot-set | GDSF (`f1`) + Shadow/accounting | 81.74% | $0.365200 (`365,200` µUSD) | 3,636 | 1,119 B | 8.26 ms |
 
 On the mixed-cost LLM trace, GDSF-f1 has a 0.24 percentage-point higher hit rate than LRU and **98.8% lower estimated recomputation cost** (83.2×). GDSF-f0 costs 23.1× more than f1: an expensive new entry starts with no cost-weighted priority until it is accessed again. On the uniform-cost shifting hot-set, GDSF-f1 costs 12.8% more than LRU and has a 2.06 percentage-point lower hit rate as formerly hot keys retain frequency.
 
-Shadow savings are **estimated counterfactuals, not realized cash savings**. `coalesced_waits` counts `WAIT` replies to competing `CACHE.LEASE.ACQUIRE` calls, including retries by the same client, rather than unique client identities. The `+ Shadow/accounting` timings include the full server-state path; they do not isolate Shadow LRU CPU cost.
+Shadow LRU and standalone LRU agreed on hits, misses and cost in both runs. On the shifting hot set, the live estimate correctly shows **−41,300 µUSD** in savings. These figures describe synthetic requests and estimated costs. `coalesced_waits` counts `WAIT` replies to competing `CACHE.LEASE.ACQUIRE` calls, including retries by the same client, rather than unique client identities. The `+ Shadow/accounting` timings include the full server-state path; they do not isolate Shadow LRU CPU cost.
 
 ## Build and run
 
