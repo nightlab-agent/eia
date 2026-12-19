@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-const MAX_BUFFERED: usize = MAX_BULK_LEN + 1024 * 1024;
+// Two maximum-sized arguments (key and value), plus framing and options.
+const MAX_REQUEST_LEN: usize = 2 * MAX_BULK_LEN + 1024 * 1024;
 
 pub async fn handle_connection<P: EvictionPolicy + Send + 'static>(
     mut stream: TcpStream,
@@ -37,13 +38,18 @@ pub async fn handle_connection<P: EvictionPolicy + Send + 'static>(
                 }
             }
         }
-        if buffer.len() > MAX_BUFFERED {
+        if buffer.len() == MAX_REQUEST_LEN {
             stream
                 .write_all(&encode(&Frame::err("ERR request exceeds size limit")))
                 .await?;
             return Ok(());
         }
-        let read = stream.read_buf(&mut buffer).await?;
+        // Never read past the current request budget. A complete frame at
+        // the exact limit is parsed first, and pipelined frames start fresh.
+        let read = (&mut stream)
+            .take((MAX_REQUEST_LEN - buffer.len()) as u64)
+            .read_buf(&mut buffer)
+            .await?;
         if read == 0 {
             return Ok(());
         }

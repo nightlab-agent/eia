@@ -1,6 +1,6 @@
 # EIA architecture
 
-EIA has two Tokio TCP listeners. The RESP2 listener accepts cache commands; the lightweight HTTP listener serves Prometheus text at `/metrics`. Each RESP2 connection buffers partial frames and processes pipelined frames in order. The parser enforces 1,024 array elements, 16 MiB bulk strings, and 16 levels of nesting. Command dispatch calls the synchronous `ServerState` API and does not inspect eviction indexes.
+EIA has two Tokio TCP listeners. The RESP2 listener accepts cache commands; the lightweight HTTP listener serves Prometheus text at `/metrics`. Each RESP2 connection buffers partial frames and processes pipelined frames in order. The parser enforces 1,024 array elements, 16 MiB bulk strings, and 16 levels of nesting. The connection reads at most 33 MiB per encoded command, with a fresh budget after each pipelined frame. Command dispatch calls the synchronous `ServerState` API and does not inspect eviction indexes.
 
 `ServerState` holds Production Cache, Shadow LRU, cost classes, leases, bounded pending-miss attribution, and counters. Connections share one `Arc<std::sync::Mutex<ServerState<_>>>`. The lock covers each command mutation and snapshot, then is released before any socket write or other `.await`. A Tokio interval sweeps expired production entries, shadow entries, leases, and pending misses every 100 ms. Lazy expiration also occurs on relevant key operations.
 

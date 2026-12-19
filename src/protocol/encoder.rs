@@ -24,11 +24,15 @@ impl Frame {
 
 pub fn encode(frame: &Frame) -> Vec<u8> {
     let mut out = Vec::new();
-    encode_into(frame, &mut out);
+    // Keep the existing i128 Frame API, but an out-of-range integer must
+    // never produce a malformed or partially encoded RESP2 reply.
+    if encode_into(frame, &mut out).is_err() {
+        return b"-ERR integer outside RESP2 range\r\n".to_vec();
+    }
     out
 }
 
-fn encode_into(frame: &Frame, out: &mut Vec<u8>) {
+fn encode_into(frame: &Frame, out: &mut Vec<u8>) -> Result<(), std::num::TryFromIntError> {
     match frame {
         Frame::Simple(value) => {
             out.push(b'+');
@@ -45,6 +49,7 @@ fn encode_into(frame: &Frame, out: &mut Vec<u8>) {
             out.extend_from_slice(b"\r\n");
         }
         Frame::Integer(value) => {
+            let value = i64::try_from(*value)?;
             out.push(b':');
             out.extend_from_slice(value.to_string().as_bytes());
             out.extend_from_slice(b"\r\n");
@@ -62,9 +67,10 @@ fn encode_into(frame: &Frame, out: &mut Vec<u8>) {
             out.extend_from_slice(values.len().to_string().as_bytes());
             out.extend_from_slice(b"\r\n");
             for value in values {
-                encode_into(value, out);
+                encode_into(value, out)?;
             }
         }
         Frame::NullArray => out.extend_from_slice(b"*-1\r\n"),
     }
+    Ok(())
 }
