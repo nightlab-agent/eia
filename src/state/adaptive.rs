@@ -310,6 +310,8 @@ impl AdaptiveController {
         if self.window_ops < self.window {
             return None;
         }
+        // A run of unfilled misses can take the window past the threshold.
+        let reads = self.window_ops;
         self.last_window_costs = self.window_costs;
         self.last_production_window_cost = self.production_window_cost;
         self.window_costs = [0; 3];
@@ -345,7 +347,7 @@ impl AdaptiveController {
             best_cost,
             current.name(),
             current_cost,
-            self.window
+            reads
         );
         self.last_reason_code = match (current, best) {
             (PolicyKind::Lru, PolicyKind::Lfu) => "lfu_over_lru",

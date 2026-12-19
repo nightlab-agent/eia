@@ -13,7 +13,7 @@ EIA is a RESP2-compatible in-memory cache implementing the [documented command s
 
 EIA does not claim to invent economic caching, GDSF, single-flight, or shadow caching. Its contribution is bringing cost-aware eviction, server-side leases with fencing tokens, Shadow LRU counterfactual savings, and Prometheus observability into one Rust RESP2 server.
 
-The opt-in `--eviction-policy adaptive` mode runs metadata-only LRU, LFU, and GDSF-f1 competitors under the same limits. Every 2,000 reads by default, it compares their known-cost estimates with the observed active-policy cost and switches only when an alternative clears the configured gain and cooldown gates. A switch re-indexes resident entries without dropping values, costs, frequencies, or TTLs. This is a heuristic inspired by adaptive caching research, not an optimal-policy guarantee.
+The opt-in `--eviction-policy adaptive` mode runs metadata-only LRU, LFU, and GDSF-f1 competitors under the same limits. At the first hit or successful write after reaching the read threshold (default 2,000), it compares their known-cost estimates with the observed active-policy cost and switches only when an alternative clears the configured gain and cooldown gates. A switch re-indexes resident entries without dropping values, costs, frequencies, or TTLs. This is a heuristic inspired by adaptive caching research, not an optimal-policy guarantee.
 
 ```mermaid
 flowchart LR

@@ -317,3 +317,28 @@ fn qualifying_gain_waits_until_the_cooldown_boundary() {
     play_gain_window(&mut s, 20, now);
     assert_adaptive_window(&s, PolicyKind::Gdsf, 1, 160);
 }
+
+#[test]
+fn switch_reason_counts_reads_while_evaluation_waits_for_a_fill() {
+    let mut s = state(2, 0, 300);
+    let now = Instant::now();
+    // The fifth write evicts a in production LRU, while GDSF keeps it.
+    for (key, cost) in [("a", 100), ("b", 1), ("c", 2), ("d", 3), ("e", 4)] {
+        s.set(
+            Bytes::from(key),
+            Bytes::from("v"),
+            CostInput {
+                explicit_micro_usd: Some(cost),
+                ..Default::default()
+            },
+            None,
+            now,
+        )
+        .unwrap();
+    }
+    assert_eq!(s.get(b"x", now), None);
+    assert_eq!(s.get(b"y", now), None);
+    assert!(read_fill(&mut s, "a", 100, now));
+    assert_eq!(s.cache().policy().kind(), PolicyKind::Gdsf);
+    assert!(s.adaptive().unwrap().last_reason().contains("over 3 reads"));
+}
