@@ -185,6 +185,7 @@ fn execute<P: EvictionPolicy>(
         }
         "INFO" => {
             arity(a, 1, 1)?;
+            state.sweep_expired(now);
             let stats = state.stats();
             let active = state.policy_name(policy);
             let adaptive_info = state.adaptive().map(|controller| format!(
@@ -272,25 +273,29 @@ fn execute<P: EvictionPolicy>(
                 ]),
             })
         }
-        "COST.STATS" => match a.len() {
-            1 => Ok(Frame::bulk(stats::state_json(state, policy).to_string())),
-            2 if a[1].eq_ignore_ascii_case(b"RESET") => {
-                stats::reset(state);
-                Ok(ok())
+        "COST.STATS" => {
+            state.sweep_expired(now);
+            match a.len() {
+                1 => Ok(Frame::bulk(stats::state_json(state, policy).to_string())),
+                2 if a[1].eq_ignore_ascii_case(b"RESET") => {
+                    stats::reset(state);
+                    Ok(ok())
+                }
+                2 if a[1].eq_ignore_ascii_case(b"CLASSES") => {
+                    Ok(Frame::bulk(stats::classes_json(state).to_string()))
+                }
+                2 | 3 if a[1].eq_ignore_ascii_case(b"TOPKEYS") => {
+                    let limit = if a.len() == 3 {
+                        usize::try_from(u64_arg(&a[2])?)
+                            .map_err(|_| "ERR invalid limit".to_string())?
+                    } else {
+                        10
+                    };
+                    Ok(Frame::bulk(stats::topkeys_json(state, limit).to_string()))
+                }
+                _ => Err("ERR invalid COST.STATS subcommand".into()),
             }
-            2 if a[1].eq_ignore_ascii_case(b"CLASSES") => {
-                Ok(Frame::bulk(stats::classes_json(state).to_string()))
-            }
-            2 | 3 if a[1].eq_ignore_ascii_case(b"TOPKEYS") => {
-                let limit = if a.len() == 3 {
-                    usize::try_from(u64_arg(&a[2])?).map_err(|_| "ERR invalid limit".to_string())?
-                } else {
-                    10
-                };
-                Ok(Frame::bulk(stats::topkeys_json(state, limit).to_string()))
-            }
-            _ => Err("ERR invalid COST.STATS subcommand".into()),
-        },
+        }
         _ => Err("ERR unknown command".into()),
     }
 }

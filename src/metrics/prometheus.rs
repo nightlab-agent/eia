@@ -1,6 +1,7 @@
 use crate::server::DynState;
 use std::io;
 use std::sync::Arc;
+use std::time::Instant;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{Duration, timeout};
@@ -10,9 +11,10 @@ const HEADER_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Snapshot all counters while holding one short mutex guard.
 pub fn render(state: &DynState) -> String {
-    let guard = state
+    let mut guard = state
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.sweep_expired(Instant::now());
     let stats = guard.stats();
     let values = [
         (

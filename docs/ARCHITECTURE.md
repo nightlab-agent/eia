@@ -10,7 +10,7 @@ Shadow LRU stores key, logical size, recency, and expiration only. It never stor
 
 The lease coordinator keeps a single global `u64` counter seeded from checked Unix epoch milliseconds. Each active lease records acquisition and expiration instants plus WAIT count. A valid commit checks token, expiration, size, cost class, and TTL before it stores a value. DEL, direct SET, `EXPIRE <= 0`, and FLUSHDB invalidate matching leases. No per-key token tombstones are retained.
 
-COST.STATS and `/metrics` read the same live state. Financial totals remain integer micro-USD. JSON adds decimal USD strings and presentation ratios; Prometheus exposes the exact integer totals and a signed savings gauge. The server does not persist data or replicate it.
+INFO, COST.STATS and `/metrics` sweep expired entries and leases under the same lock before taking a snapshot. Financial totals remain integer micro-USD. JSON adds decimal USD strings and presentation ratios; Prometheus exposes the exact integer totals and a signed savings gauge. The server does not persist data or replicate it.
 
 ## Opt-in adaptive policy
 
