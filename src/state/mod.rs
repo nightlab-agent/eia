@@ -331,6 +331,11 @@ impl<P: EvictionPolicy> ServerState<P> {
         timeout_ms: Option<u64>,
         now: Instant,
     ) -> Result<AcquireResult, StateError> {
+        let duration = timeout_ms.unwrap_or(self.config.default_lease_timeout_ms);
+        LeaseCoordinator::deadline(now, duration)?;
+        if !(1..=i64::MAX as u64).contains(&self.config.wait_retry_ms) {
+            return Err(LeaseError::InvalidTimeout.into());
+        }
         let expired = self.leases.sweep_key(&key, now);
         if expired {
             self.pending.remove(&key);
@@ -343,7 +348,9 @@ impl<P: EvictionPolicy> ServerState<P> {
             self.record_read(key, Some(cost), now, None);
             return Ok(AcquireResult::Hit(value));
         }
-        let duration = timeout_ms.unwrap_or(self.config.default_lease_timeout_ms);
+        if !self.leases.next_token_fits_resp() && self.leases.live(&key, now).is_none() {
+            return Err(LeaseError::TokenExhausted.into());
+        }
         match self.leases.acquire(key.clone(), now, duration)? {
             LeaseGrant::Wait => {
                 self.stats.coalesced_waits = self.stats.coalesced_waits.saturating_add(1);

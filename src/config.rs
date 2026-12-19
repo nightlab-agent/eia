@@ -1,5 +1,6 @@
-use crate::engine::CacheConfig;
+use crate::engine::{CacheConfig, ENTRY_OVERHEAD};
 use crate::state::StateConfig;
+use clap::builder::RangedU64ValueParser;
 use clap::{Parser, ValueEnum};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -19,9 +20,9 @@ pub struct Cli {
     /// Port for the Prometheus metrics listener.
     #[arg(long, default_value_t = 9090)]
     pub metrics_port: u16,
-    #[arg(long, default_value_t = 100_000)]
+    #[arg(long, default_value_t = 100_000, value_parser = RangedU64ValueParser::<usize>::new().range(1..))]
     pub max_entries: usize,
-    #[arg(long, default_value_t = 67_108_864)]
+    #[arg(long, default_value_t = 67_108_864, value_parser = RangedU64ValueParser::<usize>::new().range(ENTRY_OVERHEAD as u64..))]
     pub max_bytes: usize,
     #[arg(long, value_enum, default_value_t = PolicyChoice::Gdsf)]
     pub eviction_policy: PolicyChoice,
@@ -29,9 +30,9 @@ pub struct Cli {
     pub initial_freq: u32,
     #[arg(long)]
     pub ms_to_microusd: Option<u64>,
-    #[arg(long, default_value_t = 5000)]
+    #[arg(long, default_value_t = 5000, value_parser = clap::value_parser!(u64).range(1..=i64::MAX as u64))]
     pub default_lease_timeout_ms: u64,
-    #[arg(long, default_value_t = 50)]
+    #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u64).range(1..=i64::MAX as u64))]
     pub wait_retry_ms: u64,
     #[arg(long, default_value_t = 2000, value_parser = clap::value_parser!(u64).range(1..))]
     pub adaptive_window_ops: u64,

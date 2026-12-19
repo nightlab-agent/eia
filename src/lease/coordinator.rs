@@ -70,9 +70,25 @@ impl LeaseCoordinator {
     pub fn active_count(&self) -> usize {
         self.inflight.len()
     }
+    /// RESP2 integer replies are signed. The standalone coordinator supports all u64 tokens.
+    pub(crate) fn next_token_fits_resp(&self) -> bool {
+        self.next_token < i64::MAX as u64
+    }
+    pub(crate) fn deadline(now: Instant, timeout_ms: u64) -> Result<Instant, LeaseError> {
+        if !(1..=i64::MAX as u64).contains(&timeout_ms) {
+            return Err(LeaseError::InvalidTimeout);
+        }
+        now.checked_add(Duration::from_millis(timeout_ms))
+            .ok_or(LeaseError::InvalidTimeout)
+    }
     pub fn active(&mut self, key: &[u8], now: Instant) -> Option<&ActiveLease> {
         self.sweep_key(key, now);
         self.inflight.get(key)
+    }
+    pub(crate) fn live(&self, key: &[u8], now: Instant) -> Option<&ActiveLease> {
+        self.inflight
+            .get(key)
+            .filter(|lease| now < lease.expires_at)
     }
     pub fn acquire(
         &mut self,
@@ -80,17 +96,12 @@ impl LeaseCoordinator {
         now: Instant,
         timeout_ms: u64,
     ) -> Result<LeaseGrant, LeaseError> {
+        let expires_at = Self::deadline(now, timeout_ms)?;
         self.sweep_key(&key, now);
         if let Some(active) = self.inflight.get_mut(&key) {
             active.coalesced_waits = active.coalesced_waits.saturating_add(1);
             return Ok(LeaseGrant::Wait);
         }
-        if timeout_ms == 0 {
-            return Err(LeaseError::InvalidTimeout);
-        }
-        let expires_at = now
-            .checked_add(Duration::from_millis(timeout_ms))
-            .ok_or(LeaseError::InvalidTimeout)?;
         let token = self
             .next_token
             .checked_add(1)

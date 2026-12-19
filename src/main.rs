@@ -16,9 +16,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
     let cli = Cli::parse();
-    if cli.max_entries == 0 {
-        return Err("--max-entries must be at least 1".into());
-    }
     if cli.eviction_policy == PolicyChoice::Adaptive && cli.initial_freq != 1 {
         return Err("adaptive requires --initial-freq 1".into());
     }

@@ -27,6 +27,8 @@ Only the commands below are implemented. `COST.*` and `CACHE.LEASE.*` are **EIA 
 | `COST.STATS CLASSES` | bulk JSON array | Class definitions with current entry and byte usage. |
 | `COST.STATS TOPKEYS [limit]` | bulk JSON array | Default 10; sorted by entry cost descending, then key ascending. |
 
+Lease timeouts and retry intervals must be positive milliseconds within the signed 64-bit range. Invalid timeouts fail even on a HIT or WAIT. The server rejects new grants once it exhausts the RESP2 token range. Clients must preserve exact integers when returning tokens. Floating-point conversion can lose precision. The CLI requires `--max-entries` of at least 1 and `--max-bytes` of at least 64.
+
 Costs are unsigned integer micro-USD. `COST_MS` is telemetry only unless `--ms-to-microusd` supplies a conversion rate. An explicit `COST_MICROUSD` overrides a class amount, while a named class must still exist. AUTO_COST is implicit for lease commits with no resolving cost input; it is observed fill latency, not pure compute time. Duplicate cost flags are rejected.
 
 `COST.STATS` returns exact integer `*_micro_usd` values alongside decimal USD strings. Ratios are computed for presentation and are `0.0` when their denominator is zero. `TOPKEYS` renders binary keys with lossy UTF-8 replacement in JSON; storage and RESP key matching remain binary-safe.
