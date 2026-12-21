@@ -610,6 +610,17 @@ async fn metrics_endpoint_status_content_type_values_and_404() {
 }
 
 #[tokio::test]
+async fn invalid_stats_subcommand_and_arity_keep_connection_open() {
+    let server = start(10, 1000).await;
+    let mut c = Client::connect(server.addr).await;
+
+    error(c.call(&["COST.STATS", "NOPE"]).await);
+    error(c.call(&["COST.STATS", "TOPKEYS", "1", "2"]).await);
+    let stats = json(c.call(&["COST.STATS"]).await);
+    assert_eq!(stats["production"]["hit_ratio"], 0.0);
+}
+
+#[tokio::test]
 async fn stats_reset_preserves_entries_classes_leases_and_topkeys_sorting() {
     let server = start(20, 4000).await;
     let mut c = Client::connect(server.addr).await;
