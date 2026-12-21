@@ -1,4 +1,5 @@
 use crate::engine::{CacheConfig, ENTRY_OVERHEAD};
+use crate::server::{DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_METRICS_CONNECTIONS};
 use crate::state::StateConfig;
 use clap::builder::RangedU64ValueParser;
 use clap::{Parser, ValueEnum};
@@ -20,6 +21,13 @@ pub struct Cli {
     /// Port for the Prometheus metrics listener.
     #[arg(long, default_value_t = 9090)]
     pub metrics_port: u16,
+    /// Most RESP clients served at once; one more is told
+    /// "-ERR max number of clients reached" and closed.
+    #[arg(long, default_value_t = DEFAULT_MAX_CONNECTIONS, value_parser = RangedU64ValueParser::<usize>::new().range(1..))]
+    pub max_connections: usize,
+    /// Most metrics connections served at once; one more gets 503 and is closed.
+    #[arg(long, default_value_t = DEFAULT_MAX_METRICS_CONNECTIONS, value_parser = RangedU64ValueParser::<usize>::new().range(1..))]
+    pub max_metrics_connections: usize,
     #[arg(long, default_value_t = 100_000, value_parser = RangedU64ValueParser::<usize>::new().range(1..))]
     pub max_entries: usize,
     #[arg(long, default_value_t = 67_108_864, value_parser = RangedU64ValueParser::<usize>::new().range(ENTRY_OVERHEAD as u64..))]

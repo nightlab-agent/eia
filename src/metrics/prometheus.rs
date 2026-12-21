@@ -1,4 +1,5 @@
 use crate::server::DynState;
+use crate::server::limit::{ConnectionLimit, DEFAULT_MAX_METRICS_CONNECTIONS, accept, refuse};
 use std::io;
 use std::sync::Arc;
 use std::time::Instant;
@@ -204,11 +205,33 @@ async fn handle(mut stream: TcpStream, state: DynState) -> io::Result<()> {
     Ok(())
 }
 
+/// Reply to a metrics client that arrives while the listener is full.
+const SATURATED_REPLY: &[u8] = b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: 20\r\nConnection: close\r\n\r\nService Unavailable\n";
+
+/// Serve `/metrics` with the default limit of
+/// [`DEFAULT_MAX_METRICS_CONNECTIONS`] connections.
 pub async fn run(listener: TcpListener, state: DynState) -> io::Result<()> {
+    run_with_limit(listener, state, DEFAULT_MAX_METRICS_CONNECTIONS).await
+}
+
+/// Like [`run`], with at most `max_connections` requests served at once.
+/// A connection beyond that receives `503 Service Unavailable` and is closed.
+pub async fn run_with_limit(
+    listener: TcpListener,
+    state: DynState,
+    max_connections: usize,
+) -> io::Result<()> {
+    let limit = ConnectionLimit::new(max_connections);
     loop {
-        let (socket, _) = listener.accept().await?;
+        let socket = accept(&listener).await;
+        let Some(permit) = limit.try_admit() else {
+            tracing::debug!(max_connections, "metrics connection refused: limit reached");
+            refuse(socket, SATURATED_REPLY);
+            continue;
+        };
         let state = Arc::clone(&state);
         tokio::spawn(async move {
+            let _permit = permit;
             if let Err(error) = handle(socket, state).await {
                 tracing::debug!(%error,"metrics connection error");
             }
