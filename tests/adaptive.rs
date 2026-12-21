@@ -22,7 +22,7 @@ fn state(window: u64, cooldown: u64, gain: u16) -> ServerState<AdaptivePolicy> {
     )
 }
 fn read_fill(s: &mut ServerState<AdaptivePolicy>, key: &str, cost: u64, now: Instant) -> bool {
-    if s.get(key.as_bytes(), now).is_none() {
+    if s.get(key.as_bytes(), now).unwrap().is_none() {
         s.set(
             Bytes::copy_from_slice(key.as_bytes()),
             Bytes::from_static(b"v"),
@@ -127,7 +127,7 @@ fn rebuild_preserves_resident_values_cost_frequency_ttl_and_bytes() {
             )
             .unwrap();
     }
-    cache.get(b"b", now);
+    cache.get(b"b", now).unwrap();
     let snapshot = |cache: &Cache<AdaptivePolicy>| {
         let mut rows: Vec<_> = cache
             .entries()
@@ -209,7 +209,11 @@ fn candidate_lru_matches_shadow_attribution_and_pending_is_bounded() {
     let mut s = state(10_000, 1000, 300);
     let now = Instant::now();
     for i in 0..30 {
-        assert!(s.get(format!("missing:{i}").as_bytes(), now).is_none());
+        assert!(
+            s.get(format!("missing:{i}").as_bytes(), now)
+                .unwrap()
+                .is_none()
+        );
     }
     assert_eq!(s.adaptive().unwrap().pending_count(), 4);
     for i in 0..100 {
@@ -336,8 +340,8 @@ fn switch_reason_counts_reads_while_evaluation_waits_for_a_fill() {
         )
         .unwrap();
     }
-    assert_eq!(s.get(b"x", now), None);
-    assert_eq!(s.get(b"y", now), None);
+    assert_eq!(s.get(b"x", now).unwrap(), None);
+    assert_eq!(s.get(b"y", now).unwrap(), None);
     assert!(read_fill(&mut s, "a", 100, now));
     assert_eq!(s.cache().policy().kind(), PolicyKind::Gdsf);
     assert!(s.adaptive().unwrap().last_reason().contains("over 3 reads"));

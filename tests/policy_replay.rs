@@ -51,7 +51,7 @@ fn shadow_refills_a_production_hit_only_once() {
     prefill(&mut s, now);
     assert!(s.expire(b"a", 5, now).unwrap());
     for _ in 0..10 {
-        assert!(s.get(b"a", now + Duration::from_secs(1)).is_some());
+        assert!(s.get(b"a", now + Duration::from_secs(1)).unwrap().is_some());
     }
     let stats = s.stats();
     assert_eq!(stats.production_hits, 10);
@@ -71,7 +71,7 @@ fn shadow_hit_keeps_size_and_deadline_until_a_direct_overwrite() {
     prefill(&mut s, now);
     let original_bytes = s.shadow().bytes_used();
     assert!(!s.expire(b"b", 5, now).unwrap());
-    assert!(s.get(b"b", now).is_none());
+    assert!(s.get(b"b", now).unwrap().is_none());
     write(&mut s, b'b', 9, 10, now);
     assert_eq!(s.shadow().bytes_used(), original_bytes);
     assert_eq!(
@@ -103,7 +103,7 @@ fn replay(
         let (size, cost) = sizes_and_costs[(key - b'a') as usize];
         for kind in PolicyKind::ALL {
             let cache = &mut references[kind.index()];
-            if cache.get(&[key], now).is_none() {
+            if cache.get(&[key], now).unwrap().is_none() {
                 costs[kind.index()] += u128::from(cost);
                 if kind == PolicyKind::Lru {
                     lru_misses += 1;
@@ -121,10 +121,10 @@ fn replay(
                     .unwrap();
             }
         }
-        if gdsf.get(&[key], now).is_none() {
+        if gdsf.get(&[key], now).unwrap().is_none() {
             write(&mut gdsf, key, size, cost, now);
         }
-        if adaptive.get(&[key], now).is_none() {
+        if adaptive.get(&[key], now).unwrap().is_none() {
             write(&mut adaptive, key, size, cost, now);
         }
         let step = i + 1;
@@ -203,13 +203,13 @@ fn positive_expire_applies_to_simulator_only_keys() {
     prefill(&mut gdsf, now);
     assert!(gdsf.shadow().contains(b"b"));
     assert!(!gdsf.expire(b"b", 1, now).unwrap());
-    assert!(gdsf.get(b"b", later).is_none());
+    assert!(gdsf.get(b"b", later).unwrap().is_none());
     assert_eq!(gdsf.stats().shadow_lru_misses, 1);
 
     let mut adaptive = state(config(100), AdaptivePolicy::new());
     prefill(&mut adaptive, now);
     assert!(!adaptive.expire(b"a", 1, now).unwrap());
-    assert!(adaptive.get(b"a", later).is_none());
+    assert!(adaptive.get(b"a", later).unwrap().is_none());
     write(&mut adaptive, b'a', 1, 100, later);
     assert_eq!(adaptive.adaptive().unwrap().window_costs(), [100; 3]);
 }

@@ -215,7 +215,7 @@ pub fn run_trace(operations: &[Operation], variant: Variant) -> ResultRow {
         };
         let mut state = ServerState::new(config, variant.policy(), LeaseCoordinator::with_seed(0));
         for op in operations {
-            if state.get(&op.key, now).is_none() {
+            if state.get(&op.key, now).unwrap().is_none() {
                 state
                     .set(
                         op.key.clone(),
@@ -249,7 +249,7 @@ pub fn run_trace(operations: &[Operation], variant: Variant) -> ResultRow {
         let mut misses = 0u64;
         let mut cost = 0u128;
         for op in operations {
-            if cache.get(&op.key, now).is_some() {
+            if cache.get(&op.key, now).unwrap().is_some() {
                 hits += 1;
             } else {
                 misses += 1;
@@ -317,7 +317,7 @@ fn run_stampede_baseline(rounds: usize, waiters: usize, variant: Variant) -> Res
                 sync.wait();
                 let mut guard = shared.lock().unwrap();
                 let now = Instant::now();
-                if guard.cache.get(&key, now).is_some() {
+                if guard.cache.get(&key, now).unwrap().is_some() {
                     return None;
                 }
                 match guard.leases.acquire(key, now, 5000).unwrap() {
@@ -681,7 +681,7 @@ pub fn run_realistic(operations: &[Operation], variant: RealVariant) -> RealRow 
         let mut state = ServerState::new(config, variant.policy(), LeaseCoordinator::with_seed(0));
         let mut checkpoints = Vec::new();
         for (i, op) in operations.iter().enumerate() {
-            if state.get(&op.key, now).is_none() {
+            if state.get(&op.key, now).unwrap().is_none() {
                 state
                     .set(
                         op.key.clone(),
@@ -737,7 +737,7 @@ pub fn run_realistic(operations: &[Operation], variant: RealVariant) -> RealRow 
         let mut cost = 0u128;
         let mut checkpoints = Vec::new();
         for (i, op) in operations.iter().enumerate() {
-            if cache.get(&op.key, now).is_some() {
+            if cache.get(&op.key, now).unwrap().is_some() {
                 hits += 1;
             } else {
                 misses += 1;

@@ -73,11 +73,11 @@ fn prod_hit_shadow_miss_charges_known_entry_cost() {
     let mut s = state(2);
     set(&mut s, "a", 100, now);
     set(&mut s, "b", 1, now);
-    s.get(b"b", now);
+    s.get(b"b", now).unwrap();
     set(&mut s, "c", 200, now);
     assert!(s.cache().peek(b"a").is_some());
     assert!(!s.shadow().contains(b"a"));
-    assert_eq!(s.get(b"a", now), Some(b("x")));
+    assert_eq!(s.get(b"a", now).unwrap(), Some(b("x")));
     let stats = s.stats();
     assert_eq!((stats.production_hits, stats.shadow_lru_misses), (2, 1));
     assert_eq!(stats.shadow_lru_cost_micro_usd, 100);
@@ -91,11 +91,11 @@ fn prod_miss_shadow_hit_then_fill_charges_production_only() {
     let mut s = state(2);
     set(&mut s, "a", 100, now);
     set(&mut s, "b", 1, now);
-    s.get(b"b", now);
+    s.get(b"b", now).unwrap();
     set(&mut s, "c", 200, now);
     assert!(s.cache().peek(b"b").is_none());
     assert!(s.shadow().contains(b"b"));
-    assert_eq!(s.get(b"b", now), None);
+    assert_eq!(s.get(b"b", now).unwrap(), None);
     assert_eq!(s.pending_count(), 1);
     set(&mut s, "b", 9, now);
     assert_eq!(s.pending_count(), 0);
@@ -111,7 +111,7 @@ fn both_miss_fill_charges_each_once_and_plain_set_does_not_charge() {
     let mut s = state(2);
     set(&mut s, "a", 3, now);
     assert_eq!(s.stats().production_misses, 0);
-    s.get(b"missing", now);
+    s.get(b"missing", now).unwrap();
     assert_eq!(s.stats().production_cost_micro_usd, 0);
     set(&mut s, "missing", 7, now);
     assert_eq!(
@@ -136,9 +136,9 @@ fn both_miss_fill_charges_each_once_and_plain_set_does_not_charge() {
 fn pending_is_bounded_swept_and_mutations_clear_it() {
     let now = Instant::now();
     let mut s = state(2);
-    s.get(b"a", now);
-    s.get(b"b", now);
-    s.get(b"c", now);
+    s.get(b"a", now).unwrap();
+    s.get(b"b", now).unwrap();
+    s.get(b"c", now).unwrap();
     assert_eq!(s.pending_count(), 2);
     s.delete(b"b", now);
     assert_eq!(s.pending_count(), 1);
@@ -152,7 +152,7 @@ fn pending_is_bounded_swept_and_mutations_clear_it() {
         ),
         (0, 0, 0)
     );
-    s.get(b"z", now);
+    s.get(b"z", now).unwrap();
     s.sweep_expired(now + Duration::from_secs(31));
     assert_eq!(s.pending_count(), 0);
 }
@@ -166,7 +166,7 @@ fn shadow_ttl_and_lru_replay_match_standalone_lru() {
     for key in ["a", "b", "c", "a", "d", "b", "e"] {
         if shadow.contains(key.as_bytes()) {
             assert!(shadow.access(key.as_bytes(), now));
-            assert!(reference.get(key.as_bytes(), now).is_some());
+            assert!(reference.get(key.as_bytes(), now).unwrap().is_some());
         } else {
             shadow.insert(b(key), b"v", None, now).unwrap();
             reference
@@ -191,7 +191,7 @@ fn get_only_misses_remain_bounded_and_expire_without_a_fill() {
     let now = Instant::now();
     let mut s = state(2);
     for key in ["one", "two", "three", "four"] {
-        assert!(s.get(key.as_bytes(), now).is_none());
+        assert!(s.get(key.as_bytes(), now).unwrap().is_none());
     }
     assert_eq!(s.pending_count(), 2);
     assert_eq!(s.stats().production_misses, 4);
@@ -231,7 +231,7 @@ fn direct_set_without_pending_preserves_counters_and_expire_zero_removes_shadow(
 fn late_fill_does_not_charge_expired_pending_miss() {
     let now = Instant::now();
     let mut s = state(2);
-    s.get(b"late", now);
+    s.get(b"late", now).unwrap();
     set(&mut s, "other", 1, now);
     set(&mut s, "late", 10, now + Duration::from_secs(31));
     assert_eq!(s.stats().production_cost_micro_usd, 0);

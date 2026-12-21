@@ -60,10 +60,16 @@ fn assert_second_is_evicted(mut cache: Cache<LfuPolicy>) {
 fn lfu_evicts_the_less_frequent_key_even_when_it_was_accessed_last() {
     let mut cache = two_entries();
     let now = Instant::now();
-    assert_eq!(cache.get(FIRST, now), Some(Bytes::from_static(FIRST_VALUE)));
-    assert_eq!(cache.get(FIRST, now), Some(Bytes::from_static(FIRST_VALUE)));
     assert_eq!(
-        cache.get(SECOND, now),
+        cache.get(FIRST, now).unwrap(),
+        Some(Bytes::from_static(FIRST_VALUE))
+    );
+    assert_eq!(
+        cache.get(FIRST, now).unwrap(),
+        Some(Bytes::from_static(FIRST_VALUE))
+    );
+    assert_eq!(
+        cache.get(SECOND, now).unwrap(),
         Some(Bytes::from_static(SECOND_VALUE))
     );
 
@@ -77,10 +83,13 @@ fn lfu_breaks_equal_frequency_by_last_access_not_insertion_order() {
     let mut cache = two_entries();
     let now = Instant::now();
     assert_eq!(
-        cache.get(SECOND, now),
+        cache.get(SECOND, now).unwrap(),
         Some(Bytes::from_static(SECOND_VALUE))
     );
-    assert_eq!(cache.get(FIRST, now), Some(Bytes::from_static(FIRST_VALUE)));
+    assert_eq!(
+        cache.get(FIRST, now).unwrap(),
+        Some(Bytes::from_static(FIRST_VALUE))
+    );
 
     assert_eq!(
         cache.peek(FIRST).unwrap().access_count,

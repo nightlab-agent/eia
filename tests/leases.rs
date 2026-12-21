@@ -338,7 +338,7 @@ fn periodic_sweep_prunes_lease_and_pending() {
     let now = Instant::now();
     let mut s = state(2, 1000, 0);
     s.acquire(b("a"), Some(5), now).unwrap();
-    s.get(b"b", now);
+    s.get(b"b", now).unwrap();
     assert_eq!(s.pending_count(), 2);
     s.sweep_expired(now + Duration::from_secs(31));
     assert_eq!((s.pending_count(), s.active_lease_count()), (0, 0));

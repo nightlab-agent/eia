@@ -28,7 +28,7 @@ fn insert_lookup_replace_delete_and_exact_accounting() {
     assert!(put(&mut c, "a", "xy").is_empty());
     assert_eq!(c.entry_count(), 1);
     assert_eq!(c.bytes_used(), 67);
-    assert_eq!(c.get(b"a", now), Some(b("xy")));
+    assert_eq!(c.get(b"a", now).unwrap(), Some(b("xy")));
     assert_eq!(c.peek(b"a").unwrap().access_count, 2);
     put(&mut c, "a", "long");
     assert_eq!(c.bytes_used(), 69);
@@ -45,7 +45,7 @@ fn lru_order_and_entry_limit() {
     let mut c = cache(2, 1000);
     put(&mut c, "a", "1");
     put(&mut c, "b", "2");
-    assert_eq!(c.get(b"a", now), Some(b("1")));
+    assert_eq!(c.get(b"a", now).unwrap(), Some(b("1")));
     let evicted = put(&mut c, "c", "3");
     assert_eq!(evicted.len(), 1);
     assert_eq!(evicted[0].key, b("b"));
@@ -69,7 +69,7 @@ fn byte_limit_and_oversized_rejection_preserves_existing() {
     assert_eq!(c.peek(b"a").unwrap().seq_id, seq);
     assert_eq!(c.peek(b"a").unwrap().value, b("1"));
     assert_eq!(c.bytes_used(), 132);
-    assert_eq!(c.get(b"a", now), Some(b("1")));
+    assert_eq!(c.get(b"a", now).unwrap(), Some(b("1")));
     let evicted = put(&mut c, "c", "3");
     assert_eq!(evicted[0].key, b("b"));
     assert_eq!(c.bytes_used(), 132);
@@ -108,7 +108,7 @@ fn expiration_and_flush_keep_indexes_and_counters_consistent() {
     c.flush_db();
     assert_eq!((c.entry_count(), c.bytes_used()), (0, 0));
     put(&mut c, "d", "4");
-    assert_eq!(c.get(b"d", now), Some(b("4")));
+    assert_eq!(c.get(b"d", now).unwrap(), Some(b("4")));
     assert_eq!(c.expirations(), 1);
 }
 
