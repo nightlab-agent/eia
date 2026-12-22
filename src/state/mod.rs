@@ -345,6 +345,7 @@ impl<P: EvictionPolicy> ServerState<P> {
             return Ok(AcquireResult::Hit(value));
         }
         if !self.leases.next_token_fits_resp() && self.leases.live(&key, now).is_none() {
+            self.stats.lease_token_refusals = self.stats.lease_token_refusals.saturating_add(1);
             return Err(LeaseError::TokenExhausted.into());
         }
         match self.leases.acquire(key.clone(), now, duration)? {

@@ -124,12 +124,14 @@ fn last_resp_token_can_still_wait_and_commit_after_exhaustion() {
     let now = Instant::now();
     let token = grant(&mut s, "k", 100, now);
     assert_eq!(token, i64::MAX as u64);
-    let before = s.stats();
+    let mut expected = s.stats();
+    assert_eq!(expected.lease_token_refusals, 0);
     assert_eq!(
         s.acquire("overflow".into(), None, now),
         Err(StateError::Lease(LeaseError::TokenExhausted))
     );
-    assert_eq!(s.stats(), before);
+    expected.lease_token_refusals = 1;
+    assert_eq!(s.stats(), expected);
     assert_eq!(s.active_lease_count(), 1);
     assert!(matches!(
         s.acquire("k".into(), None, now),

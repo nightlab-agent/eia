@@ -10,6 +10,8 @@ pub struct CostStats {
     pub stampede_avoided_micro_usd: u128,
     /// Counts WAIT replies, not unique client identities.
     pub coalesced_waits: u64,
+    /// Counts acquisitions refused because no RESP2-safe token was left.
+    pub lease_token_refusals: u64,
     pub production_bytes: usize,
     pub shadow_metadata_bytes: usize,
 }
