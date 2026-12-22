@@ -2,7 +2,7 @@ use clap::Parser;
 use eia::config::{Cli, PolicyChoice};
 use eia::engine::{AdaptivePolicy, EvictionPolicy, GdsfPolicy, LruPolicy};
 use eia::lease::LeaseCoordinator;
-use eia::server::{DynState, run};
+use eia::server::{DynState, run_with_limit};
 use eia::state::ServerState;
 use std::sync::{Arc, Mutex};
 use tokio::net::TcpListener;
@@ -34,8 +34,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(address = %listener.local_addr()?, "EIA listening");
     tracing::info!(address = %metrics_listener.local_addr()?, "EIA metrics listening");
     tokio::try_join!(
-        run(listener, Arc::clone(&state), name.to_owned()),
-        eia::metrics::run(metrics_listener, state)
+        run_with_limit(
+            listener,
+            Arc::clone(&state),
+            name.to_owned(),
+            cli.max_connections
+        ),
+        eia::metrics::run_with_limit(metrics_listener, state, cli.max_metrics_connections)
     )?;
     Ok(())
 }
