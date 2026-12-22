@@ -1,6 +1,7 @@
 use bytes::Bytes;
 use eia::economics::{Cost, CostClasses, CostError, CostInput, resolve_cost};
 use eia::engine::{Cache, CacheConfig, GdsfPolicy, PutOptions};
+use std::time::Duration;
 
 #[test]
 fn integer_resolution_precedence_and_telemetry() {
@@ -10,7 +11,7 @@ fn integer_resolution_precedence_and_telemetry() {
         explicit_micro_usd: Some(900),
         class: Some("sql:heavy".into()),
         cost_ms: Some(3),
-        observed_fill_ms: Some(8),
+        observed_fill: Some(Duration::from_millis(8)),
     };
     let resolved = resolve_cost(&input, &classes, Some(10)).unwrap();
     assert_eq!(resolved.cost, Cost { micro_usd: 900 });
@@ -31,7 +32,7 @@ fn integer_resolution_precedence_and_telemetry() {
     );
     let ms = CostInput {
         cost_ms: Some(3),
-        observed_fill_ms: Some(8),
+        observed_fill: Some(Duration::from_millis(8)),
         ..Default::default()
     };
     assert_eq!(
@@ -56,6 +57,39 @@ fn integer_resolution_precedence_and_telemetry() {
         .micro_usd,
         80
     );
+}
+
+#[test]
+fn observed_fill_rounds_up_once_to_whole_micro_usd() {
+    let classes = CostClasses::new();
+    let price = |elapsed, rate| {
+        let input = CostInput {
+            observed_fill: Some(elapsed),
+            ..Default::default()
+        };
+        let resolved = resolve_cost(&input, &classes, rate).unwrap();
+        (resolved.cost.micro_usd, resolved.observed_fill_ms)
+    };
+    for (elapsed, rate, micro_usd, whole_ms) in [
+        (Duration::ZERO, 1_000, 0, 0),
+        (Duration::from_nanos(1), 1, 1, 0),
+        (Duration::from_micros(250), 1_000, 250, 0),
+        (Duration::from_nanos(250_001), 1_000, 251, 0),
+        (Duration::from_nanos(999_999), 10, 10, 0),
+        (Duration::from_millis(1), 10, 10, 1),
+        (Duration::from_nanos(1_000_001), 10, 11, 1),
+        (Duration::from_micros(1_500), 10, 15, 1),
+        (Duration::from_micros(500), 0, 0, 0),
+        (Duration::from_nanos(1), u64::MAX, 18_446_744_073_710, 0),
+        (Duration::MAX, u64::MAX, u64::MAX, u64::MAX),
+    ] {
+        assert_eq!(
+            price(elapsed, Some(rate)),
+            (micro_usd, Some(whole_ms)),
+            "{elapsed:?} at {rate}"
+        );
+    }
+    assert_eq!(price(Duration::from_micros(500), None), (0, Some(0)));
 }
 
 #[test]

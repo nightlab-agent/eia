@@ -311,6 +311,60 @@ fn auto_cost_observed_latency_telemetry_and_conversion() {
 }
 
 #[test]
+fn sub_millisecond_fill_is_priced_unless_the_commit_names_a_cost() {
+    let now = Instant::now();
+    let cfg = StateConfig {
+        cache: CacheConfig {
+            max_entries: 8,
+            max_bytes: 4096,
+        },
+        ms_to_microusd: Some(1_000),
+        ..Default::default()
+    };
+    let mut s = ServerState::new(cfg, GdsfPolicy::new(), LeaseCoordinator::with_seed(0));
+    s.set_class("lookup", 7).unwrap();
+    s.set_class("free", 0).unwrap();
+    let class = |name: &str| CostInput {
+        class: Some(name.into()),
+        ..Default::default()
+    };
+    let supplied = CostInput {
+        cost_ms: Some(2),
+        ..Default::default()
+    };
+    let mut paid = 0;
+    for (key, input, expected) in [
+        ("auto", CostInput::default(), 250),
+        ("explicit", cost(3), 3),
+        ("explicit-zero", cost(0), 0),
+        ("class", class("lookup"), 7),
+        ("class-zero", class("free"), 0),
+        ("supplied", supplied, 2_000),
+    ] {
+        let t = token(s.acquire(b(key), None, now).unwrap());
+        assert!(matches!(
+            s.acquire(b(key), None, now).unwrap(),
+            AcquireResult::Wait { .. }
+        ));
+        s.commit(
+            b(key),
+            t,
+            b("v"),
+            input,
+            None,
+            now + Duration::from_micros(250),
+        )
+        .unwrap();
+        let entry = s.cache().peek(key.as_bytes()).unwrap();
+        assert_eq!(entry.cost.micro_usd, expected, "{key}");
+        assert_eq!(entry.observed_fill_ms, Some(0), "{key}");
+        paid += u128::from(expected);
+        assert_eq!(s.stats().production_cost_micro_usd, paid, "{key}");
+        assert_eq!(s.stats().stampede_avoided_micro_usd, paid, "{key}");
+    }
+}
+
+#[test]
 fn token_monotonicity_exhaustion_and_seed_checks() {
     let now = Instant::now();
     let mut coordinator = LeaseCoordinator::with_seed(u64::MAX - 1);
