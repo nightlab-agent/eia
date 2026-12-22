@@ -30,6 +30,7 @@ pub struct Cli {
     pub max_metrics_connections: usize,
     #[arg(long, default_value_t = 100_000, value_parser = RangedU64ValueParser::<usize>::new().range(1..))]
     pub max_entries: usize,
+    /// Cache capacity in bytes (minimum: 64 bytes of entry overhead).
     #[arg(long, default_value_t = 67_108_864, value_parser = RangedU64ValueParser::<usize>::new().range(ENTRY_OVERHEAD as u64..))]
     pub max_bytes: usize,
     #[arg(long, value_enum, default_value_t = PolicyChoice::Gdsf)]

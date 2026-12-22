@@ -1,9 +1,18 @@
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 use eia::config::Cli;
 use eia::engine::{ENTRY_OVERHEAD, LruPolicy};
 use eia::lease::LeaseCoordinator;
 use eia::protocol::{Frame, dispatch, encode};
 use eia::state::{ServerState, StateConfig};
+
+#[test]
+fn cli_help_explains_the_minimum_cache_size() {
+    let help = Cli::command().render_long_help().to_string();
+    let (_, after_option) = help.split_once("--max-bytes").expect("max-bytes option");
+    let description = after_option.split("\n      --").next().unwrap();
+    assert!(description.contains(&format!("minimum: {ENTRY_OVERHEAD} bytes")));
+    assert!(description.contains("entry overhead"));
+}
 
 #[test]
 fn cli_requires_a_usable_cache_and_positive_resp_lease_times() {
