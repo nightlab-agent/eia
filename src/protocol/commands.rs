@@ -124,7 +124,9 @@ fn execute<P: EvictionPolicy>(
         }
         "GET" => {
             arity(a, 2, 2)?;
-            Ok(Frame::Bulk(state.get(&a[1], now)))
+            Ok(Frame::Bulk(
+                state.get(&a[1], now).map_err(|e| format!("ERR {e}"))?,
+            ))
         }
         "SET" => {
             if a.len() < 3 {

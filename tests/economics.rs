@@ -365,7 +365,7 @@ fn metrics_expose_negative_savings_as_gauge_and_reset_only_counters() {
                 )
                 .unwrap();
         }
-        state.get(b"b", now);
+        state.get(b"b", now).unwrap();
         state
             .set(
                 Bytes::from_static(b"c"),
@@ -378,7 +378,7 @@ fn metrics_expose_negative_savings_as_gauge_and_reset_only_counters() {
                 now,
             )
             .unwrap();
-        assert!(state.get(b"b", now).is_none());
+        assert!(state.get(b"b", now).unwrap().is_none());
         state
             .set(
                 Bytes::from_static(b"b"),

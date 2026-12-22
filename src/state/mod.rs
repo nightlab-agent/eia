@@ -100,6 +100,11 @@ impl<P: EvictionPolicy> ServerState<P> {
             adaptive,
         }
     }
+    /// Deterministic cache sequence start for tests; production starts at 0.
+    pub fn with_sequence_seed(mut self, seed: u128) -> Self {
+        self.cache = self.cache.with_sequence_seed(seed);
+        self
+    }
     pub fn cache(&self) -> &Cache<P> {
         &self.cache
     }
@@ -247,8 +252,8 @@ impl<P: EvictionPolicy> ServerState<P> {
         }
     }
 
-    pub fn get(&mut self, key: &[u8], now: Instant) -> Option<Bytes> {
-        let value = self.cache.get(key, now);
+    pub fn get(&mut self, key: &[u8], now: Instant) -> Result<Option<Bytes>, StateError> {
+        let value = self.cache.get(key, now)?;
         if value.is_none() {
             self.expire_lease(key, now);
         }
@@ -257,7 +262,7 @@ impl<P: EvictionPolicy> ServerState<P> {
             .as_ref()
             .map(|_| self.cache.peek(key).expect("cache hit").cost.micro_usd);
         self.record_read(Bytes::copy_from_slice(key), cost, now, None);
-        value
+        Ok(value)
     }
     fn validate_write(
         &self,
@@ -334,7 +339,7 @@ impl<P: EvictionPolicy> ServerState<P> {
         if expired {
             self.clear_pending(&key);
         }
-        if let Some(value) = self.cache.get(&key, now) {
+        if let Some(value) = self.cache.get(&key, now)? {
             let cost = self.cache.peek(&key).expect("cache hit").cost.micro_usd;
             self.record_read(key, Some(cost), now, None);
             return Ok(AcquireResult::Hit(value));

@@ -53,7 +53,7 @@ fn get_during_a_long_lease_does_not_shorten_its_attribution_deadline() {
     let mut s = state(AdaptivePolicy::new(), 2);
     let now = Instant::now();
     let token = grant(&mut s, "k", 60_000, now);
-    assert_eq!(s.get(b"k", now + Duration::from_secs(1)), None);
+    assert_eq!(s.get(b"k", now + Duration::from_secs(1)).unwrap(), None);
     let later = now + Duration::from_secs(32);
     s.sweep_expired(later);
     s.commit("k".into(), token, "v".into(), cost(7), None, later)
@@ -70,14 +70,14 @@ fn lease_charge_uses_the_shadow_hit_at_grant_even_after_eviction() {
     let now = Instant::now();
     set(&mut s, "a", 100, now);
     set(&mut s, "b", 1, now);
-    s.get(b"b", now);
+    s.get(b"b", now).unwrap();
     set(&mut s, "c", 200, now);
     assert!(s.shadow().contains(b"b"));
     let token = grant(&mut s, "b", 100, now);
-    s.get(b"c", now);
+    s.get(b"c", now).unwrap();
     set(&mut s, "d", 200, now);
     assert!(!s.shadow().contains(b"b"));
-    assert_eq!(s.get(b"b", now), None);
+    assert_eq!(s.get(b"b", now).unwrap(), None);
     s.commit("b".into(), token, "v".into(), cost(7), None, now)
         .unwrap();
     assert_eq!(s.stats().production_cost_micro_usd, 7);
@@ -90,14 +90,14 @@ fn lease_charge_uses_candidate_hits_at_grant_even_after_eviction() {
     let now = Instant::now();
     set(&mut s, "a", 100, now);
     set(&mut s, "b", 1, now);
-    s.get(b"b", now);
+    s.get(b"b", now).unwrap();
     set(&mut s, "c", 200, now);
     // Production LRU lost a, while the GDSF candidate retained it.
     let token = grant(&mut s, "a", 100, now);
-    s.get(b"c", now);
+    s.get(b"c", now).unwrap();
     set(&mut s, "d", 200, now);
     // Now GDSF also misses a. This GET must not change the earlier grant.
-    assert_eq!(s.get(b"a", now), None);
+    assert_eq!(s.get(b"a", now).unwrap(), None);
     s.commit("a".into(), token, "v".into(), cost(7), None, now)
         .unwrap();
     let adaptive = s.adaptive().unwrap();
@@ -113,8 +113,8 @@ fn simultaneous_leases_preserve_attribution_beyond_get_capacity() {
     let a = grant(&mut s, "a", 100, now);
     let b = grant(&mut s, "b", 100, now);
     assert_eq!(s.active_lease_count(), 2);
-    s.get(b"x", now);
-    s.get(b"y", now);
+    s.get(b"x", now).unwrap();
+    s.get(b"y", now).unwrap();
     s.commit("a".into(), a, "v".into(), cost(7), None, now)
         .unwrap();
     assert_both_missed(&s, 7);
@@ -134,14 +134,14 @@ fn simultaneous_leases_preserve_attribution_beyond_get_capacity() {
 fn refreshed_get_survives_queue_expiry_and_a_different_get_becoming_a_lease() {
     let mut s = state(AdaptivePolicy::new(), 2);
     let now = Instant::now();
-    s.get(b"refreshed", now);
-    s.get(b"expired", now);
-    s.get(b"refreshed", now + Duration::from_secs(1));
+    s.get(b"refreshed", now).unwrap();
+    s.get(b"expired", now).unwrap();
+    s.get(b"refreshed", now + Duration::from_secs(1)).unwrap();
     let later = now + Duration::from_secs(30);
     // The original GET deadlines have elapsed. No periodic sweep has run.
-    s.get(b"promoted", later);
+    s.get(b"promoted", later).unwrap();
     let token = grant(&mut s, "promoted", 100, later);
-    s.get(b"new", later);
+    s.get(b"new", later).unwrap();
     set(&mut s, "expired", 99, later);
     assert_both_missed(&s, 0);
     set(&mut s, "refreshed", 7, later);
@@ -160,7 +160,7 @@ fn expired_lease_cleanup_preserves_a_newer_get() {
         let now = Instant::now();
         let token = grant(&mut s, "k", 10, now);
         let after_expiry = now + Duration::from_millis(11);
-        assert_eq!(s.get(b"k", after_expiry), None);
+        assert_eq!(s.get(b"k", after_expiry).unwrap(), None);
         match cleanup {
             "status" => assert_eq!(s.status(b"k", after_expiry), LeaseStatus::None),
             "sweep" => s.sweep_expired(after_expiry),
@@ -184,7 +184,7 @@ fn expired_lease_cleanup_preserves_a_newer_get() {
 fn rejected_expired_release_does_not_leave_a_stale_queue_entry() {
     let mut s = state(AdaptivePolicy::new(), 2);
     let now = Instant::now();
-    s.get(b"old", now);
+    s.get(b"old", now).unwrap();
     let token = grant(&mut s, "short", 10, now);
     let deadline = now + Duration::from_millis(10);
     assert_eq!(
@@ -194,7 +194,7 @@ fn rejected_expired_release_does_not_leave_a_stale_queue_entry() {
     assert_eq!(s.active_lease_count(), 0);
     assert_eq!(s.pending_count(), 1);
     assert_eq!(s.adaptive().unwrap().pending_count(), 1);
-    s.get(b"new", deadline);
+    s.get(b"new", deadline).unwrap();
     set(&mut s, "old", 7, deadline);
     assert_both_missed(&s, 7);
 }

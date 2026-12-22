@@ -88,6 +88,12 @@ impl<P: EvictionPolicy> Cache<P> {
         self.entries.get(key)
     }
 
+    /// Deterministic sequence start for tests; production starts at 0.
+    pub fn with_sequence_seed(mut self, seed: u128) -> Self {
+        self.next_seq = seed;
+        self
+    }
+
     fn sequence(&mut self) -> Result<u128, AdmissionError> {
         self.next_seq = self
             .next_seq
@@ -121,19 +127,25 @@ impl<P: EvictionPolicy> Cache<P> {
         }
     }
 
-    pub fn get(&mut self, key: &[u8], now: Instant) -> Option<Bytes> {
+    /// Reads a resident value and records the access (sequence ID, access count and its place in the eviction policy).
+    ///
+    /// Returns `Err(AdmissionError::SequenceExhausted)` for a resident key
+    /// when no sequence ID is left; the entry and its ordering are unchanged.
+    pub fn get(&mut self, key: &[u8], now: Instant) -> Result<Option<Bytes>, AdmissionError> {
         if self.expire_key(key, now) {
-            return None;
+            return Ok(None);
         }
         if !self.entries.contains_key(key) {
-            return None;
+            return Ok(None);
         }
-        let seq = self.sequence().ok()?;
-        let entry = self.entries.get_mut(key)?;
+        let seq = self.sequence()?;
+        let Some(entry) = self.entries.get_mut(key) else {
+            return Ok(None);
+        };
         entry.access_count = entry.access_count.saturating_add(1);
         entry.seq_id = seq;
         self.policy.upsert(entry);
-        Some(entry.value.clone())
+        Ok(Some(entry.value.clone()))
     }
 
     pub fn exists(&mut self, key: &[u8], now: Instant) -> bool {

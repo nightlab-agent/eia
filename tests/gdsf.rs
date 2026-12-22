@@ -48,7 +48,7 @@ fn equal_scores_evict_oldest_and_access_refreshes_tie() {
     let mut c = cache(2, 1);
     put(&mut c, "a", "x", 0);
     put(&mut c, "b", "x", 0);
-    c.get(b"a", Instant::now());
+    c.get(b"a", Instant::now()).unwrap();
     assert_eq!(put(&mut c, "c", "x", 0)[0].key, b("b"));
 }
 
@@ -58,7 +58,7 @@ fn frequency_scaling_and_hot_cheap_vs_cold_expensive() {
     put(&mut c, "cheap", "x", 2);
     put(&mut c, "exp", "x", 5);
     for _ in 0..3 {
-        c.get(b"cheap", Instant::now());
+        c.get(b"cheap", Instant::now()).unwrap();
     }
     assert_eq!(c.peek(b"cheap").unwrap().access_count, 4);
     assert_eq!(put(&mut c, "new", "x", 10)[0].key, b("exp"));
@@ -72,7 +72,7 @@ fn initial_frequency_zero_vs_one() {
     put(&mut one, "a", "x", 100);
     assert_eq!(zero.policy().priority(b"a"), Some(0));
     assert!(one.policy().priority(b"a").unwrap() > 0);
-    zero.get(b"a", Instant::now());
+    zero.get(b"a", Instant::now()).unwrap();
     assert_eq!(zero.peek(b"a").unwrap().access_count, 1);
     assert!(zero.policy().priority(b"a").unwrap() > 0);
 }

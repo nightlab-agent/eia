@@ -30,7 +30,7 @@ fn shadow_matches_standalone_lru_on_both_large_traces() {
         );
         let now = Instant::now();
         for op in ops {
-            if state.get(&op.key, now).is_none() {
+            if state.get(&op.key, now).unwrap().is_none() {
                 state
                     .set(
                         op.key,

@@ -63,6 +63,6 @@ fn expired_writes_cannot_replace_or_evict_live_entries() {
     assert_eq!(shadow.expiration(&key), Some(future));
     assert_eq!(shadow.bytes_used(), cache.bytes_used());
     assert_eq!(shadow.metadata_bytes(), metadata);
-    cache.get(&key, now).unwrap();
+    cache.get(&key, now).unwrap().unwrap();
     assert_eq!(cache.peek(&key).unwrap().seq_id, seq + 1);
 }
