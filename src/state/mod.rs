@@ -377,11 +377,7 @@ impl<P: EvictionPolicy> ServerState<P> {
             .filter(|lease| lease.token == token)
             .cloned()
             .ok_or(LeaseError::InvalidToken)?;
-        input.observed_fill_ms = Some(
-            now.saturating_duration_since(active.acquired_at)
-                .as_millis()
-                .min(u64::MAX as u128) as u64,
-        );
+        input.observed_fill = Some(now.saturating_duration_since(active.acquired_at));
         let (resolution, expires_at) = self.validate_write(&key, &value, &input, ttl, now)?;
         let cost = resolution.cost.micro_usd;
         let evicted = self.write(key.clone(), value, resolution, expires_at, now)?;
