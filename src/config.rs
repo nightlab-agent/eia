@@ -3,6 +3,7 @@ use crate::server::{DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_METRICS_CONNECTIONS};
 use crate::state::StateConfig;
 use clap::builder::RangedU64ValueParser;
 use clap::{Parser, ValueEnum};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum PolicyChoice {
@@ -41,6 +42,10 @@ pub struct Cli {
     pub ms_to_microusd: Option<u64>,
     #[arg(long, default_value_t = 5000, value_parser = clap::value_parser!(u64).range(1..=i64::MAX as u64))]
     pub default_lease_timeout_ms: u64,
+    /// How long an ordinary GET miss waits for the SET that reveals its cost.
+    /// A lease follows its own deadline instead.
+    #[arg(long, default_value_t = 30_000, value_parser = clap::value_parser!(u64).range(1..=i64::MAX as u64))]
+    pub pending_miss_ttl_ms: u64,
     #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u64).range(1..=i64::MAX as u64))]
     pub wait_retry_ms: u64,
     #[arg(long, default_value_t = 2000, value_parser = clap::value_parser!(u64).range(1..))]
@@ -62,10 +67,10 @@ impl Cli {
             ms_to_microusd: self.ms_to_microusd,
             default_lease_timeout_ms: self.default_lease_timeout_ms,
             wait_retry_ms: self.wait_retry_ms,
+            pending_miss_ttl: Duration::from_millis(self.pending_miss_ttl_ms),
             adaptive_window_ops: self.adaptive_window_ops,
             adaptive_cooldown_ops: self.adaptive_cooldown_ops,
             adaptive_min_gain_bps: self.adaptive_min_gain_bps,
-            ..Default::default()
         }
     }
 }
