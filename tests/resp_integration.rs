@@ -577,6 +577,7 @@ async fn metrics_endpoint_status_content_type_values_and_404() {
         "eia_eviction_savings_micro_usd",
         "eia_stampede_avoided_micro_usd_total",
         "eia_coalesced_waits_total",
+        "eia_lease_token_refusals_total",
         "eia_evictions_total",
         "eia_expirations_total",
         "eia_entries_current",
@@ -592,6 +593,7 @@ async fn metrics_endpoint_status_content_type_values_and_404() {
     assert!(body.contains("eia_production_cost_micro_usd_total 7\n"));
     assert!(body.contains("eia_stampede_avoided_micro_usd_total 7\n"));
     assert!(body.contains("eia_coalesced_waits_total 1\n"));
+    assert!(body.contains("eia_lease_token_refusals_total 0\n"));
     assert!(body.contains("eia_entries_current 1\n"));
     assert!(body.contains("eia_memory_bytes_current 66\n"));
     assert!(body.contains("eia_active_leases_current 0\n"));
