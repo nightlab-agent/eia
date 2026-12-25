@@ -1,5 +1,8 @@
 use super::Frame;
-use crate::economics::{CostInput, stats};
+use crate::economics::{
+    CostInput,
+    stats::{self, Snapshot},
+};
 use crate::engine::EvictionPolicy;
 use crate::lease::LeaseStatus;
 use crate::state::{AcquireResult, ServerState};
@@ -94,16 +97,42 @@ fn write_options(args: &[Bytes], start: usize) -> Result<(Option<Duration>, Cost
     Ok((ttl, cost))
 }
 
+/// Result of a command. A report still has to be formatted.
+#[derive(Debug, Clone)]
+pub enum Reply {
+    Frame(Frame),
+    Report(Snapshot),
+}
+
+impl Reply {
+    /// Format the reply. The state lock is not needed here.
+    pub fn into_frame(self) -> Frame {
+        match self {
+            Self::Frame(frame) => frame,
+            Self::Report(snapshot) => Frame::bulk(snapshot.into_json().to_string()),
+        }
+    }
+}
+
+/// Run one command and return its finished frame.
 pub fn dispatch<P: EvictionPolicy>(
     state: &mut ServerState<P>,
     request: Frame,
     policy: &str,
 ) -> Frame {
-    let result = args(request).and_then(|args| execute(state, &args, policy));
-    match result {
-        Ok(reply) => reply,
-        Err(message) => Frame::err(message),
-    }
+    run(state, request, policy).into_frame()
+}
+
+/// Run one command. Call [`Reply::into_frame`] after releasing the state lock.
+pub fn run<P: EvictionPolicy>(state: &mut ServerState<P>, request: Frame, policy: &str) -> Reply {
+    let result = args(request).and_then(|args| {
+        if args[0].eq_ignore_ascii_case(b"COST.STATS") {
+            cost_stats(state, &args, policy)
+        } else {
+            execute(state, &args, policy).map(Reply::Frame)
+        }
+    });
+    result.unwrap_or_else(|message| Reply::Frame(Frame::err(message)))
 }
 
 fn execute<P: EvictionPolicy>(
@@ -275,29 +304,35 @@ fn execute<P: EvictionPolicy>(
                 ]),
             })
         }
-        "COST.STATS" => {
-            state.sweep_expired(now);
-            match a.len() {
-                1 => Ok(Frame::bulk(stats::state_json(state, policy).to_string())),
-                2 if a[1].eq_ignore_ascii_case(b"RESET") => {
-                    stats::reset(state);
-                    Ok(ok())
-                }
-                2 if a[1].eq_ignore_ascii_case(b"CLASSES") => {
-                    Ok(Frame::bulk(stats::classes_json(state).to_string()))
-                }
-                2 | 3 if a[1].eq_ignore_ascii_case(b"TOPKEYS") => {
-                    let limit = if a.len() == 3 {
-                        usize::try_from(u64_arg(&a[2])?)
-                            .map_err(|_| "ERR invalid limit".to_string())?
-                    } else {
-                        10
-                    };
-                    Ok(Frame::bulk(stats::topkeys_json(state, limit).to_string()))
-                }
-                _ => Err("ERR invalid COST.STATS subcommand".into()),
-            }
-        }
         _ => Err("ERR unknown command".into()),
+    }
+}
+
+fn cost_stats<P: EvictionPolicy>(
+    state: &mut ServerState<P>,
+    a: &[Bytes],
+    policy: &str,
+) -> Result<Reply, String> {
+    state.sweep_expired(Instant::now());
+    match a.len() {
+        1 => Ok(Reply::Frame(Frame::bulk(
+            stats::state_json(state, policy).to_string(),
+        ))),
+        2 if a[1].eq_ignore_ascii_case(b"RESET") => {
+            stats::reset(state);
+            Ok(Reply::Frame(ok()))
+        }
+        2 if a[1].eq_ignore_ascii_case(b"CLASSES") => {
+            Ok(Reply::Report(stats::classes_snapshot(state)))
+        }
+        2 | 3 if a[1].eq_ignore_ascii_case(b"TOPKEYS") => {
+            let limit = if a.len() == 3 {
+                usize::try_from(u64_arg(&a[2])?).map_err(|_| "ERR invalid limit".to_string())?
+            } else {
+                10
+            };
+            Ok(Reply::Report(stats::topkeys_snapshot(state, limit)))
+        }
+        _ => Err("ERR invalid COST.STATS subcommand".into()),
     }
 }

@@ -1,5 +1,29 @@
 # EIA benchmarks
 
+## GET wait behind observability requests · 2026-12-21
+
+```sh
+cargo bench --locked --bench observability
+```
+
+One client repeats a request over loopback TCP. A second thread takes the state mutex for a GET, sleeps 100 µs and repeats, and records how long it waited for the mutex. Each row runs for at least one second and at least 10 requests. "Before" is commit 3f0f7d1 with this benchmark added; "after" counts `COST.STATS CLASSES` in one pass and selects `TOPKEYS` under the lock, then sorts `TOPKEYS` and formats both after release. The policy is GDSF. This is one run of each on x86-64 Linux (i5-11400F, 4 virtual CPUs) with Rust 1.99.1. Times are in µs, before → after.
+
+| Entries | Classes | Repeated request | Request p50 | GET wait p99 | GET wait max |
+|---:|---:|---|---:|---:|---:|
+| 1,000 | 10 | `COST.STATS TOPKEYS` | 163 → 85 | 164 → 47 | 435 → 317 |
+| 1,000 | 10 | `COST.STATS TOPKEYS 100000` | 1,008 → 906 | 1,711 → 83 | 5,200 → 154 |
+| 1,000 | 10 | `COST.STATS CLASSES` | 147 → 109 | 129 → 78 | 344 → 201 |
+| 100,000 | 10 | `COST.STATS TOPKEYS` | 33,607 → 5,018 | 39,184 → 8,324 | 44,368 → 9,802 |
+| 100,000 | 10 | `COST.STATS TOPKEYS 100000` | 165,711 → 130,501 | 173,675 → 0 | 200,396 → 19,690 |
+| 100,000 | 10 | `COST.STATS CLASSES` | 27,494 → 15,449 | 40,961 → 27,314 | 45,732 → 28,605 |
+| 100,000 | 1,000 | `COST.STATS TOPKEYS` | 24,265 → 2,284 | 46,757 → 3,140 | 54,441 → 3,315 |
+| 100,000 | 1,000 | `COST.STATS TOPKEYS 100000` | 152,089 → 131,736 | 164,393 → 0 | 211,703 → 13,543 |
+| 100,000 | 1,000 | `COST.STATS CLASSES` | 2,513,862 → 13,367 | 2,773,642 → 17,957 | 2,936,654 → 23,259 |
+
+`CLASSES` scanned every entry once per class. It now makes one pass, so its cost no longer grows with entries times classes. `TOPKEYS` sorted every entry; it now selects the requested number first. With 100,000 entries and a limit that covers them all, the request still takes over 100 ms, but most of that is now outside the lock. Its p99 of 0 does not mean that no GET waits: a blocked GET counts as one sample however long it waits, so read the maximum, 14 to 20 ms.
+
+The benchmark also prints `/metrics`, INFO, plain `COST.STATS` and a GET baseline, which this change does not touch. The GET wait p99 for the first three was 4 to 36 µs with 1,000 entries and 0.9 to 2.1 ms with 100,000. Their formatting does not depend on the number of entries, but the expiration sweep they run first does, so with many entries formatting them outside the lock would save little. The adaptive policy also sums its candidate metadata for these three under the lock; that was not measured. `CLASSES` and `TOPKEYS` still visit every entry under the lock, so their wait grows with the number of entries.
+
 ## Independent fill replay · 2026-12-19
 
 These measurements use the corrected simulator on x86-64 Linux with Rust 1.98.1. The timing runs included the companion fixes for #11. The replay tests compare costs directly and can run independently. Replay the fixed-seed inputs from the repository root.

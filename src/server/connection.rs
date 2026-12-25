@@ -1,5 +1,5 @@
 use crate::engine::EvictionPolicy;
-use crate::protocol::{Frame, MAX_BULK_LEN, dispatch, encode, parse_frame};
+use crate::protocol::{self, Frame, MAX_BULK_LEN, encode, parse_frame};
 use crate::state::ServerState;
 use bytes::{Buf, BytesMut};
 use std::io;
@@ -21,13 +21,14 @@ pub async fn handle_connection<P: EvictionPolicy + Send + 'static>(
             match parse_frame(&buffer) {
                 Ok(Some((request, used))) => {
                     buffer.advance(used);
-                    let response = {
+                    let reply = {
                         let mut guard = state
                             .lock()
                             .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        dispatch(&mut *guard, request, &policy)
+                        protocol::run(&mut *guard, request, &policy)
                     };
-                    stream.write_all(&encode(&response)).await?;
+                    // Reports are formatted here, after the state lock is released.
+                    stream.write_all(&encode(&reply.into_frame())).await?;
                 }
                 Ok(None) => break,
                 Err(error) => {
